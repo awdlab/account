@@ -1,4 +1,4 @@
-/** The registrable parent of this host (`account.example.test` → `example.test`), or null on localhost / bare IPs. */
+/** The registrable parent of this host (`account.awdlab.dev` → `awdlab.dev`), or null on localhost / bare IPs. */
 export function parentDomain(hostname: string): string | null {
   const labels = hostname.split('.');
   return labels.length >= 3 && !/^\d+$/.test(labels.at(-1)!) ? labels.slice(1).join('.') : null;

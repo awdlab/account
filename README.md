@@ -1,6 +1,6 @@
 # awdlab account
 
-The one sign-in for every awdlab app: https://account.awdlab.dev (test: https://account.example.test).
+The one sign-in for every awdlab app: https://account.awdlab.dev.
 
 It runs the OAuth providers (Google, Discord, GitHub) against the shared SuperTokens core and puts the session cookie
 on the parent domain (`COOKIE_DOMAIN=.awdlab.dev`), so every app on `*.awdlab.dev` that uses the same core sees it.
@@ -38,6 +38,6 @@ On localhost, cookies ignore the port, so playdesk on :4200 shares the session w
 
 ## Deploy
 
-Same as playdesk: every push to `main` builds `ghcr.io/awdlab/account:test` and deploys https://account.example.test;
+Same as playdesk: every push to `main` builds `ghcr.io/awdlab/account:test` and deploys the test environment;
 prod (`:latest`) only by a manual workflow run with target `prod`. Stacks live in `awdware-secrets/{test,prod}/account`.
 The repo needs the `awdserver` environment secrets `ADDRESS`, `SSH_USER`, `SSH_KEY`, `UPDATE_PATH`, `UPDATE_PATH_TEST`.

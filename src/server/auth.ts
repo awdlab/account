@@ -11,7 +11,7 @@ const PROVIDERS = ['google', 'discord', 'github'] as const;
 
 /**
  * The one place users sign in: the OAuth providers' only redirect URI is `<APP_URL>/auth/callback`. The session cookie
- * goes on COOKIE_DOMAIN (e.g. `.example.test`), so every app there that shares the SuperTokens core sees it.
+ * goes on COOKIE_DOMAIN (e.g. `.awdlab.dev`), so every app there that shares the SuperTokens core sees it.
  */
 export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
   const uri = env['SUPERTOKENS_CONNECTION_URI'], appUrl = env['APP_URL'];

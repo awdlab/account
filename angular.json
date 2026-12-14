@@ -20,7 +20,7 @@
             "server": "src/main.server.ts",
             "outputMode": "server",
             "security": {
-              "allowedHosts": ["localhost", "127.0.0.1", "account.awdlab.dev", "account.example.test"]
+              "allowedHosts": ["localhost", "127.0.0.1", "account.awdlab.dev"]
             },
             "externalDependencies": ["supertokens-node", "@tursodatabase/database"],
             "ssr": { "entry": "src/server.ts" }

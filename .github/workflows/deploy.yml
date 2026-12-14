@@ -4,7 +4,7 @@ name: Deploy to awdserver
 # to build alongside the other apps. CI pushes to GHCR, the SSH step only pulls and
 # restarts.
 #
-# - Every push to main → `:test` → https://account.example.test (awdware-secrets/test/account, secret UPDATE_PATH_TEST).
+# - Every push to main → `:test` → the test environment (awdware-secrets/test/account, secret UPDATE_PATH_TEST).
 # - Prod only by hand: Actions → "Deploy to awdserver" → Run workflow → target "prod"
 #   → `:latest` → https://account.awdlab.dev (awdware-secrets/prod/account, secret UPDATE_PATH).
 
