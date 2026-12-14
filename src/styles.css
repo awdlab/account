@@ -1,3 +1,17 @@
-html, body { margin: 0; }
-body { font-family: system-ui, sans-serif; line-height: 1.5; }
-h1 { font-size: 1.5rem; margin: 0 0 1rem; }
+@import '@fontsource-variable/bricolage-grotesque';
+
+/* awdlab: the logo's red, a deeper red for text and controls on white (6:1), wine-black ink. Keep --aw-deep in step with theme.ts. */
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  --aw-red: #ff0040;
+  --aw-deep: #c2002f;
+  --aw-ink: #2a0710;
+  --aw-muted: #6b4650;
+  color-scheme: light;
+}
+html, body { margin: 0; background: var(--aw-red); }
+body { font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif; color: var(--aw-ink); line-height: 1.5; }
+h1 { font-size: 1.75rem; line-height: 1.15; font-weight: 750; letter-spacing: -.03em; margin: 0 0 .5rem; }
+p { margin: 0 0 1.25rem; }
+.muted { color: var(--aw-muted); }

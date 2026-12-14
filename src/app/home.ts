@@ -1,53 +1,73 @@
 import { Component, afterNextRender, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { JigButton } from '@awdlab/jig/button';
-import { Me, getJson, superTokens } from './auth';
+import { Me, getJson, returnHost, returnTo, superTokens } from './auth';
+import { HandleForm } from './handle-form';
 import { Notice } from './notice';
-import { ProviderButtons } from './provider-buttons';
+import { safeReturn } from './sites';
 
+const PROVIDER_NAMES: Record<string, string> = { google: 'Google', discord: 'Discord', github: 'GitHub' };
+
+/** `/` (and `/?return=<app url>` from an app's "change handle" link). Signed out → the sign-in page. */
 @Component({
   selector: 'app-home',
-  imports: [JigButton, ProviderButtons],
-  styles: `dl { display: grid; grid-template-columns: auto 1fr; gap: .5rem 1rem; margin: 0 0 1.5rem; } dd { margin: 0; }`,
+  imports: [HandleForm, JigButton],
+  styles: `
+    dl { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; margin: 1.5rem 0; }
+    dt { color: var(--aw-muted); }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    .actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
+  `,
   template: `
-    @switch (state()) {
-      @case ('loading') { <h1>Your awdlab account</h1><p role="status">Loading…</p> }
-      @case ('out') {
-        <h1>Sign in to awdlab</h1>
-        <p>One account for every awdlab app.</p>
-        <app-provider-buttons />
-      }
-      @case ('in') {
-        <h1>Your awdlab account</h1>
-        <dl>
-          <dt>Email</dt><dd>{{ me()?.emails?.join(', ') || '—' }}</dd>
-          <dt>Signed in with</dt><dd>{{ me()?.providers?.join(', ') || '—' }}</dd>
-        </dl>
-        <button jigButton kind="secondary" type="button" (click)="signOut()">Sign out of all awdlab apps</button>
-      }
+    @if (me(); as m) {
+      <h1>{{ '@' + (m.handle ?? '…') }}</h1>
+      <p class="muted">Your handle, email and sign-in are the same in every awdlab app.</p>
+      <app-handle-form [current]="m.handle" (saved)="renamed($event)" />
+      <dl>
+        <dt>Email</dt><dd>{{ m.emails.join(', ') || 'None' }}</dd>
+        <dt>Sign-in</dt><dd>{{ providers() }}</dd>
+      </dl>
+      <div class="actions">
+        @if (host(); as h) { <a jigButton kind="primary" [href]="back()">Back to {{ h }}</a> }
+        <button jigButton kind="link" type="button" (click)="signOut()">Sign out of all apps</button>
+      </div>
+    } @else {
+      <h1>Your account</h1>
+      <p class="muted" role="status">One moment…</p>
     }
   `,
 })
 export class Home {
+  private readonly query = inject(ActivatedRoute).snapshot.queryParamMap;
+  private readonly router = inject(Router);
   private readonly notice = inject(Notice);
   protected readonly me = signal<Me | null>(null);
-  protected readonly state = signal<'loading' | 'in' | 'out'>('loading');
+  protected readonly host = signal<string | null>(null);
+  protected readonly back = signal('');
+  protected readonly providers = () => this.me()?.providers.map(p => PROVIDER_NAMES[p] ?? p).join(', ') || 'None';
 
   constructor() {
-    afterNextRender(() => this.load());
+    afterNextRender(async () => {
+      if (this.query.has('return')) returnTo.set(safeReturn(this.query.get('return'), location));
+      this.host.set(returnHost());
+      this.back.set(returnTo.get() ?? '');
+      const me = await getJson<Me>('/api/me');
+      if (!me) return void this.router.navigateByUrl('/login');
+      if (!me.handle) return void this.router.navigateByUrl('/handle');
+      this.me.set(me);
+    });
   }
 
-  private async load() {
-    const me = await getJson<Me>('/api/me');
-    this.me.set(me);
-    this.state.set(me ? 'in' : 'out');
+  protected renamed(handle: string) {
+    this.me.update(m => m && { ...m, handle });
   }
 
   protected async signOut() {
     try {
       await (await superTokens()).Session.signOut();
-      await this.load();
+      await this.router.navigateByUrl('/login');
     } catch {
-      this.notice.error.set("Couldn't sign out. Please try again.");
+      this.notice.error.set("Couldn't sign out. Check your connection and try again.");
     }
   }
 }

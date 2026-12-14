@@ -22,7 +22,7 @@
             "security": {
               "allowedHosts": ["localhost", "127.0.0.1", "account.awdlab.dev", "account.example.test"]
             },
-            "externalDependencies": ["supertokens-node"],
+            "externalDependencies": ["supertokens-node", "@tursodatabase/database"],
             "ssr": { "entry": "src/server.ts" }
           },
           "configurations": {

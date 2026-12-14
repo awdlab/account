@@ -202,9 +202,15 @@ importers:
       '@awdlab/jig-themes':
         specifier: ^0.0.11
         version: 0.0.11
+      '@fontsource-variable/bricolage-grotesque':
+        specifier: ^5.3.2
+        version: 5.3.2
       '@iconify/icons-tabler':
         specifier: ^1.2.95
         version: 1.2.95
+      '@tursodatabase/database':
+        specifier: 0.8.4
+        version: 0.8.4
       express:
         specifier: ^5.1.0
         version: 5.3.0(supports-color@8.1.1)
@@ -675,6 +681,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/bricolage-grotesque@5.3.2':
+    resolution: {integrity: sha512-Q4zdPkiFwxUc4xSvYU5fUrmBErcyiB/Il1ovE91Esz5GG/IzVHRK5GJsYmc/TINqlWnoM8UVqJkpjP7x2awYIQ==}
 
   '@harperfast/extended-iterable@1.0.5':
     resolution: {integrity: sha512-4ScXlphaKEa49RpHmqwATq9QI9aUTdWVYDlJkzxhsD7ShJP+pHCYLznMO9n/wREY8jPjRZ59wLJY6HM5yB5Gkw==}
@@ -1494,6 +1503,34 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  '@tursodatabase/database-common@0.8.4':
+    resolution: {integrity: sha512-7GguqHmnZjnEzflnstsyT9boWOEi3huyeFusBS/xHnQ6OV1kYyA6ONamL9Xqsz9qQlNO9WaMmtxMiYvMiLoqeA==}
+
+  '@tursodatabase/database-darwin-arm64@0.8.4':
+    resolution: {integrity: sha512-9gD8DH/pH/ZXcwoDC95K9aPPAWIdGJk+RLTIiXLNLsi8MLJey0xQemqUKqEYuhm8VNy4+g67z9vmVb5YZCHHwA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@tursodatabase/database-linux-arm64-gnu@0.8.4':
+    resolution: {integrity: sha512-iUMQUzwbRDCfG3A9XJWC/MuGOQwhn6bZ+2koQ5LjQJltHqLeXsDn09/3pDaFczDmfSfjQW6Ab2QpQ5q4aG0MCQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@tursodatabase/database-linux-x64-gnu@0.8.4':
+    resolution: {integrity: sha512-gGaS21vusrbJ3Aw6ZcgPrmE7LgHPjJibh2n3JHgmLTmNVq0enfbtNqmlm5X20Dw3OvTHR5WPd6blGvk9gpvorw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@tursodatabase/database-win32-x64-msvc@0.8.4':
+    resolution: {integrity: sha512-85lyfmrtrberCfILhTTIME4VzjCNkLWZFMm9bYZKp1w7S2bwJ/Vl4UwXuhl7+vRVIJix1i7bn4wjBJ8k6sl82A==}
+    cpu: [x64]
+    os: [win32]
+
+  '@tursodatabase/database@0.8.4':
+    resolution: {integrity: sha512-jPkAsBhJg0pT4t/t/GARCQ2J+8/+I0znOpyM3BmwLIBR+u1dPYSBNetJdoQW+6sVULQsuYpEkjEU9SGQBwyz5g==}
 
   '@tybys/wasm-util@0.10.5':
     resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
@@ -3391,6 +3428,8 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
+  '@fontsource-variable/bricolage-grotesque@5.3.2': {}
+
   '@harperfast/extended-iterable@1.0.5':
     optional: true
 
@@ -3941,6 +3980,29 @@ snapshots:
       - chokidar
 
   '@standard-schema/spec@1.1.0': {}
+
+  '@tursodatabase/database-common@0.8.4': {}
+
+  '@tursodatabase/database-darwin-arm64@0.8.4':
+    optional: true
+
+  '@tursodatabase/database-linux-arm64-gnu@0.8.4':
+    optional: true
+
+  '@tursodatabase/database-linux-x64-gnu@0.8.4':
+    optional: true
+
+  '@tursodatabase/database-win32-x64-msvc@0.8.4':
+    optional: true
+
+  '@tursodatabase/database@0.8.4':
+    dependencies:
+      '@tursodatabase/database-common': 0.8.4
+    optionalDependencies:
+      '@tursodatabase/database-darwin-arm64': 0.8.4
+      '@tursodatabase/database-linux-arm64-gnu': 0.8.4
+      '@tursodatabase/database-linux-x64-gnu': 0.8.4
+      '@tursodatabase/database-win32-x64-msvc': 0.8.4
 
   '@tybys/wasm-util@0.10.5':
     dependencies:

@@ -19,7 +19,7 @@ let loaded: ReturnType<typeof load> | undefined;
 /** SuperTokens, loaded and initialised once (browser only). */
 export const superTokens = () => (loaded ??= load());
 
-export interface Me { id: string; emails: string[]; providers: string[] }
+export interface Me { id: string; handle: string | null; emails: string[]; providers: string[] }
 
 export const PROVIDERS = [
   { id: 'google', label: 'Google' },
@@ -48,3 +48,17 @@ export async function getJson<T>(url: string): Promise<T | null> {
   const res = await fetch(url, { credentials: 'include' });
   return res.ok ? (res.json() as Promise<T>) : null;
 }
+
+/** PUT with a JSON body; the `error` code of a refused request, or null. */
+export async function putJson(url: string, body: unknown): Promise<string | null> {
+  await superTokens();
+  const res = await fetch(url, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (res.ok) return null;
+  return ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'failed';
+}
+
+/** The app the user came from, as a name to show (`playdesk.awdlab.dev`). */
+export const returnHost = (): string | null => {
+  const url = returnTo.get();
+  return url ? new URL(url).host : null;
+};
