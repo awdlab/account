@@ -1,5 +1,5 @@
 # stage 1: build the Angular SSR app
-FROM node:24-slim AS builder
+FROM mirror.gcr.io/library/node:24-slim AS builder
 WORKDIR /app
 RUN corepack enable
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
@@ -8,7 +8,7 @@ COPY . .
 RUN pnpm build
 
 # stage 2: run the SSR server. The server bundle is self-contained except the external deps.
-FROM node:24-slim
+FROM mirror.gcr.io/library/node:24-slim
 WORKDIR /app
 # keep in sync with package.json (externalDependencies in angular.json)
 RUN npm install --no-save --omit=dev supertokens-node@21.1.2 @tursodatabase/database@0.8.4
