@@ -4,7 +4,11 @@
   "private": true,
   "packageManager": "pnpm@12.21.0",
   "scripts": {
-    "start": "ng serve --port 4300",
+    "start": "ng serve --port 4333",
+    "local:up": "docker compose -f compose.local.yml up -d --build",
+    "local:down": "docker compose -f compose.local.yml down",
+    "local:logs": "docker compose -f compose.local.yml logs -f",
+    "local:rebuild": "docker compose -f compose.local.yml build --no-cache && docker compose -f compose.local.yml up -d",
     "build": "ng build",
     "test": "vitest run"
   },

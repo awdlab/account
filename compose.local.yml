@@ -1,0 +1,30 @@
+# Local dev instance of the awdlab account app: http://localhost:4333 (the convention for every awdlab app's sign-in).
+# Secrets come from ./.env at runtime (never baked into the image, see .dockerignore).
+#   pnpm local:up | local:down | local:logs | local:rebuild
+services:
+  account:
+    build: .
+    container_name: awdlab-account-local
+    ports:
+      - '4333:80'
+    env_file: .env
+    environment:
+      APP_URL: http://localhost:4333
+      # Host-only cookie on `localhost` (cookies ignore ports, so apps on :4200 share the session).
+      COOKIE_DOMAIN: ''
+      # Not `production`: that makes src/server/auth.ts demand a COOKIE_DOMAIN. The Dockerfile's NODE_ENV=production is
+      # overridden here; the only other effects are Express' verbose errors and server.ts loading ./.env (none baked in).
+      NODE_ENV: development
+    volumes:
+      - account-local-data:/data
+    healthcheck:
+      # node:slim has no curl; /api/providers only answers once SuperTokens and the db are initialised.
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:80/api/providers').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  account-local-data:

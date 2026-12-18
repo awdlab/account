@@ -4,6 +4,9 @@ dist
 **/dist
 .angular
 .git
+.env
+.env.*
+!.env.example
 .superpowers
 .playwright-mcp
 test-results
