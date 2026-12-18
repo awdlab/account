@@ -49,17 +49,53 @@ Signing out in any app signs out of all of them.
 
 ## Dev
 
+**Convention: locally the account app is always http://localhost:4333** (never :4300). playdesk and awd-frame send
+users there, and their `pnpm start` brings it up for you in Docker (`prestart` runs `docker compose -f
+../account/compose.local.yml up -d`; if Docker isn't running they just print a notice and carry on).
+
 ```
-cp .env.example .env   # fill in from awdware-secrets/test/account
-pnpm install
-pnpm start             # http://localhost:4300, the OAuth clients must allow http://localhost:4300/auth/callback
+cp .env.example .env   # fill in from awdware-secrets/test/account (APP_URL there should say http://localhost:4333)
+pnpm local:up          # build + start the container `awdlab-account-local` on :4333 (restarts with Docker Desktop)
+pnpm local:logs        # follow the logs
+pnpm local:rebuild     # rebuild the image from scratch after changing the code
+pnpm local:down        # stop and remove the container (the sqlite data lives on in the `account-local-data` volume)
+pnpm start             # alternative without Docker: ng serve on http://localhost:4333
 pnpm test
 ```
 
-On localhost, cookies ignore the port, so playdesk on :4200 shares the session without `COOKIE_DOMAIN`.
+- The container reads secrets from `.env` at runtime (it is not baked into the image) and overrides `APP_URL`,
+  `COOKIE_DOMAIN=` (empty) and `NODE_ENV=development` (production requires a `COOKIE_DOMAIN`) in `compose.local.yml`.
+- On localhost, cookies ignore the port, so playdesk on :4200 shares the session without `COOKIE_DOMAIN`.
+- One-time, manual: the Google, Discord and GitHub OAuth apps used for local dev must allow the redirect URI
+  `http://localhost:4333/auth/callback`.
 
 ## Deploy
 
 Same as playdesk: every push to `main` builds `ghcr.io/awdlab/account:test` and deploys the test environment;
 prod (`:latest`) only by a manual workflow run with target `prod`. Stacks live in `awdware-secrets/{test,prod}/account`.
 The repo needs the `awdserver` environment secrets `ADDRESS`, `SSH_USER`, `SSH_KEY`, `UPDATE_PATH`, `UPDATE_PATH_TEST`.
+
+## 2026-12 incident: lost accounts
+
+Until 2026-12 the SuperTokens core ran on an in-memory db (wrong env names in awdware-secrets `*/auth`), so a restart
+dropped every user. Their data in the apps is still there under their old user id, and their handles stay taken here.
+
+- Every page shows an incident banner linking to `/recover`. Picking a handle of a lost account (its owner is not in the
+  core) says so and links there too. Handles of live or restored accounts are just "taken".
+- `/recover`: a signed-in user names their old handle and describes the account. The request is stored and the admin
+  gets a Discord DM (`DISCORD_BOT_TOKEN`, `DISCORD_NOTIFY_USER_ID`; unset or `placeholder`: only logged).
+- `/admin` (users in `ADMIN_IDS`, comma separated): open requests. "Link old account" maps the requester's SuperTokens
+  user to the old user id (`createUserIdMapping`), so every app sees the old id and data again, with the old handle.
+  Anything an app stored under the new id meanwhile is not merged. Check the details yourself first.
+
+Discord DMs need a bot: discord.com/developers → New Application → Bot → Reset Token (`DISCORD_BOT_TOKEN`). Invite it
+to any server you are in (OAuth2 → URL Generator → scope `bot`, no permissions): a bot can only DM people it shares a
+server with. Your user id (`DISCORD_NOTIFY_USER_ID`): Settings → Advanced → Developer Mode, then right-click yourself →
+Copy User ID.
+
+Switching the core to Postgres drops the accounts made since the data loss as well. Delete them first, together with
+their handles, so those don't look lost (one-off, loopback only, right before the switch):
+
+```
+docker exec account node -e "fetch('http://localhost/api/local/forget-current-users', { method: 'POST' }).then(r => r.json()).then(console.log)"
+```

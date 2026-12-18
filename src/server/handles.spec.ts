@@ -15,6 +15,18 @@ describe('handles', () => {
     expect(await h.get('a')).toBeNull();
   });
 
+  it('keeps recovery requests and finds a handle\'s owner', async () => {
+    const h = await openHandles(':memory:');
+    await h.claim('old', 'anna');
+    expect(await h.ownerOf('anna')).toBe('old');
+    expect(await h.ownerOf('nobody')).toBeNull();
+    const id = await h.addRequest('new', 'anna', 'I made the level "Lava Run" in March.');
+    expect(await h.openRequests()).toMatchObject([{ id, userId: 'new', oldHandle: 'anna', status: 'open' }]);
+    await h.setRequestStatus(id, 'rejected');
+    expect(await h.openRequests()).toEqual([]);
+    expect((await h.request(id))?.status).toBe('rejected');
+  });
+
   it('adopt keeps an existing handle and skips one that is taken', async () => {
     const h = await openHandles(':memory:');
     await h.claim('a', 'anna');

@@ -19,7 +19,7 @@ let loaded: ReturnType<typeof load> | undefined;
 /** SuperTokens, loaded and initialised once (browser only). */
 export const superTokens = () => (loaded ??= load());
 
-export interface Me { id: string; handle: string | null; emails: string[]; providers: string[] }
+export interface Me { id: string; handle: string | null; emails: string[]; providers: string[]; admin: boolean }
 
 export const PROVIDERS = [
   { id: 'google', label: 'Google' },
@@ -49,10 +49,10 @@ export async function getJson<T>(url: string): Promise<T | null> {
   return res.ok ? (res.json() as Promise<T>) : null;
 }
 
-/** PUT with a JSON body; the `error` code of a refused request, or null. */
-export async function putJson(url: string, body: unknown): Promise<string | null> {
+/** PUT/POST with a JSON body; the `error` code of a refused request, or null. */
+export async function sendJson(method: 'PUT' | 'POST', url: string, body: unknown = {}): Promise<string | null> {
   await superTokens();
-  const res = await fetch(url, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await fetch(url, { method, credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   if (res.ok) return null;
   return ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'failed';
 }

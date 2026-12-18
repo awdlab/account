@@ -36,19 +36,30 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
   const r = express.Router();
   r.use(middleware());
   r.get('/api/providers', (_req, res) => void res.json(enabled));
-  r.use('/api', express.json({ limit: '4kb' }));
+  r.use('/api', express.json({ limit: '16kb' }));
+  const admins = new Set((env['ADMIN_IDS'] ?? '').split(',').map(s => s.trim()).filter(Boolean));
+  /** A handle whose owner the core no longer has: an account lost in the 2026-12 incident (see README). */
+  const lostOwner = async (handle: string): Promise<string | null> => {
+    const owner = await handles.ownerOf(handle);
+    return owner && !(await supertokens.getUser(owner)) ? owner : null;
+  };
   r.get('/api/me', async (req: Request, res: Response) => {
     const session = await Session.getSession(req, res, { sessionRequired: false });
     if (!session) return void res.status(401).json({ error: 'no-session' });
     const id = session.getUserId();
     const user = await supertokens.getUser(id);
-    res.json({ id, handle: await handles.get(id), emails: user?.emails ?? [], providers: user?.thirdParty.map(t => t.id) ?? [] });
+    res.json({
+      id, handle: await handles.get(id), emails: user?.emails ?? [], providers: user?.thirdParty.map(t => t.id) ?? [],
+      admin: admins.has(id),
+    });
   });
   const STATUS: Record<Exclude<ClaimResult, 'ok'>, number> = { invalid: 400, blocked: 400, taken: 409 };
   r.put('/api/me/handle', async (req: Request, res: Response) => {
     const session = await Session.getSession(req, res);
     const id = session.getUserId(), before = await handles.get(id);
     const { result, handle } = await handles.claim(id, typeof req.body?.handle === 'string' ? req.body.handle : '');
+    if (result === 'taken' && (await lostOwner(String(req.body.handle).trim().toLowerCase())))
+      return void res.status(409).json({ error: 'lost' });
     if (result !== 'ok') return void res.status(STATUS[result]).json({ error: result });
     try {
       await UserMetadata.updateUserMetadata(id, { handle });
@@ -58,8 +69,94 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
     }
     res.json({ handle });
   });
+
+  /** A signed-in user asks for a lost account back; the admin is told by Discord DM and decides on /admin. */
+  r.post('/api/recovery', async (req: Request, res: Response) => {
+    const session = await Session.getSession(req, res);
+    const oldHandle = String(req.body?.oldHandle ?? '').trim().toLowerCase().replace(/^@/, '');
+    const details = String(req.body?.details ?? '').trim();
+    if (details.length < 20 || details.length > 4000) return void res.status(400).json({ error: 'details' });
+    if (!(await lostOwner(oldHandle))) return void res.status(409).json({ error: 'not-lost' });
+    const id = await handles.addRequest(session.getUserId(), oldHandle, details);
+    notifyAdmin(env, `Account recovery request #${id} for @${oldHandle}\n\n${details.slice(0, 1500)}\n\n${appUrl}/admin`)
+      .catch(e => console.error('discord notification failed', e));
+    res.json({ id });
+  });
+
+  r.use('/api/admin', async (req: Request, res: Response, next) => {
+    const session = await Session.getSession(req, res, { sessionRequired: false });
+    if (!session || !admins.has(session.getUserId())) return void res.status(403).json({ error: 'forbidden' });
+    next();
+  });
+  r.get('/api/admin/requests', async (_req: Request, res: Response) => {
+    res.json(await Promise.all((await handles.openRequests()).map(async q => {
+      const user = await supertokens.getUser(q.userId);
+      return {
+        ...q, oldUserId: await lostOwner(q.oldHandle), handle: await handles.get(q.userId),
+        emails: user?.emails ?? [], providers: user?.thirdParty.map(t => t.id) ?? [], signedUp: user?.timeJoined ?? null,
+      };
+    })));
+  });
+  /**
+   * Gives the requester their lost account back: their new SuperTokens user is mapped to the old user id, so every app
+   * sees the old id (and its data) again, with the old handle. What an app stored under the new id is not merged.
+   */
+  r.post('/api/admin/requests/:id/approve', async (req: Request, res: Response) => {
+    const q = await handles.request(Number(req.params['id']));
+    if (!q || q.status !== 'open') return void res.status(404).json({ error: 'no-request' });
+    const oldId = await lostOwner(q.oldHandle);
+    if (!oldId) return void res.status(409).json({ error: 'not-lost' });
+    await Session.revokeAllSessionsForUser(q.userId);
+    const { status } = await supertokens.createUserIdMapping({ superTokensUserId: q.userId, externalUserId: oldId, force: true });
+    if (status !== 'OK') return void res.status(409).json({ error: status });
+    await handles.restore(q.userId, null); // the old row still has the old handle
+    await UserMetadata.updateUserMetadata(oldId, { handle: q.oldHandle });
+    await handles.setRequestStatus(q.id, 'approved');
+    res.json({ userId: oldId, handle: q.oldHandle });
+  });
+  r.post('/api/admin/requests/:id/reject', async (req: Request, res: Response) => {
+    await handles.setRequestStatus(Number(req.params['id']), 'rejected');
+    res.json({});
+  });
+  // Loopback only (the socket's own address: nothing through traefik qualifies). See README "2026-12 incident".
+  r.post('/api/local/forget-current-users', async (req: Request, res: Response) => {
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return void res.status(404).end();
+    res.json({ deleted: await forgetCurrentUsers(handles) });
+  });
   r.use(errorHandler());
   return r;
+}
+
+/** A Discord DM from the bot to DISCORD_NOTIFY_USER_ID (they must share a server). Unset: logged only. */
+async function notifyAdmin(env: NodeJS.ProcessEnv, content: string): Promise<void> {
+  const token = env['DISCORD_BOT_TOKEN'], recipient_id = env['DISCORD_NOTIFY_USER_ID'];
+  if (!token || !recipient_id || token === 'placeholder') return void console.log(`[admin notice] ${content}`);
+  const call = async (path: string, body: unknown) => {
+    const res = await fetch(`https://discord.com/api/v10${path}`, {
+      method: 'POST', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`discord ${path}: ${res.status} ${await res.text()}`);
+    return res.json() as Promise<{ id: string }>;
+  };
+  const dm = await call('/users/@me/channels', { recipient_id });
+  await call(`/channels/${dm.id}/messages`, { content: content.slice(0, 2000), allowed_mentions: { parse: [] } });
+}
+
+/**
+ * ponytail: one-off for the 2026-12 incident, run once right before the core moves to Postgres. Accounts made while it
+ * ran in memory vanish with that switch; this deletes them and their handles first, so those handles don't look
+ * "lost". Every user the core has now is such an account. Loopback only, see README.
+ */
+export async function forgetCurrentUsers(handles: Handles): Promise<number> {
+  let n = 0, users;
+  while ((users = (await supertokens.getUsersNewestFirst({ tenantId: 'public', limit: 500 })).users).length) {
+    for (const u of users) {
+      await handles.restore(u.id, null);
+      await supertokens.deleteUser(u.id);
+      n++;
+    }
+  }
+  return n;
 }
 
 /**

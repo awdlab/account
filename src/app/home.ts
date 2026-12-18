@@ -1,5 +1,5 @@
 import { Component, afterNextRender, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { JigButton } from '@awdlab/jig/button';
 import { Me, getJson, returnHost, returnTo, superTokens } from './auth';
 import { HandleForm } from './handle-form';
@@ -11,7 +11,7 @@ const PROVIDER_NAMES: Record<string, string> = { google: 'Google', discord: 'Dis
 /** `/` (and `/?return=<app url>` from an app's "change handle" link). Signed out → the sign-in page. */
 @Component({
   selector: 'app-home',
-  imports: [HandleForm, JigButton],
+  imports: [HandleForm, JigButton, RouterLink],
   styles: `
     dl { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; margin: 1.5rem 0; }
     dt { color: var(--aw-muted); }
@@ -29,6 +29,7 @@ const PROVIDER_NAMES: Record<string, string> = { google: 'Google', discord: 'Dis
       </dl>
       <div class="actions">
         @if (host(); as h) { <a jigButton kind="primary" [href]="back()">Back to {{ h }}</a> }
+        @if (m.admin) { <a jigButton kind="link" routerLink="/admin">Recovery requests</a> }
         <button jigButton kind="link" type="button" (click)="signOut()">Sign out of all apps</button>
       </div>
     } @else {

@@ -4,6 +4,7 @@ import { connect } from '@tursodatabase/database';
 import { BLOCKLIST } from './blocklist';
 
 export const HANDLE_RE = /^[a-z0-9_]{3,20}$/;
+export interface RecoveryRequest { id: number; userId: string; oldHandle: string; details: string; createdAt: number; status: string }
 export type ClaimResult = 'ok' | 'invalid' | 'blocked' | 'taken';
 
 /**
@@ -14,6 +15,9 @@ export async function openHandles(path: string) {
   if (path !== ':memory:') await mkdir(dirname(path), { recursive: true });
   const db = await connect(path);
   await db.exec('CREATE TABLE IF NOT EXISTS handles (userId TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE)');
+  // Requests to get an account lost in the 2026-12 incident back (see README).
+  await db.exec(`CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, userId TEXT NOT NULL, oldHandle TEXT NOT NULL,
+    details TEXT NOT NULL, createdAt INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open')`);
   return {
     async get(userId: string): Promise<string | null> {
       return ((await db.get('SELECT handle FROM handles WHERE userId = ?', userId)) as { handle: string } | undefined)?.handle ?? null;
@@ -44,6 +48,22 @@ export async function openHandles(path: string) {
       } catch {
         return false; // someone else has it
       }
+    },
+    async ownerOf(handle: string): Promise<string | null> {
+      return ((await db.get('SELECT userId FROM handles WHERE handle = ?', handle)) as { userId: string } | undefined)?.userId ?? null;
+    },
+    async addRequest(userId: string, oldHandle: string, details: string): Promise<number> {
+      return Number((await db.run('INSERT INTO requests(userId, oldHandle, details, createdAt) VALUES (?, ?, ?, ?)',
+        userId, oldHandle, details, Date.now())).lastInsertRowid);
+    },
+    async request(id: number): Promise<RecoveryRequest | null> {
+      return ((await db.get('SELECT * FROM requests WHERE id = ?', id)) as RecoveryRequest | undefined) ?? null;
+    },
+    async openRequests(): Promise<RecoveryRequest[]> {
+      return (await db.all("SELECT * FROM requests WHERE status = 'open' ORDER BY createdAt")) as RecoveryRequest[];
+    },
+    async setRequestStatus(id: number, status: 'approved' | 'rejected'): Promise<void> {
+      await db.run('UPDATE requests SET status = ? WHERE id = ?', status, id);
     },
     close: () => db.close(),
   };
