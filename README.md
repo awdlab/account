@@ -15,6 +15,28 @@ https://account.awdlab.dev/login?return=<url back into your app>[&provider=googl
 - `return` must be an `https://` URL on the same parent domain (any localhost port in dev), else it is ignored.
 - Register only `https://account.<domain>/auth/callback` as the redirect URI on the OAuth clients.
 
+## Data grants
+
+An app that needs to read a user's data at a provider (today: Planner importing from Google) sends the user to
+
+```
+https://account.awdlab.dev/api/grants/connect?grant=<kind>&return=<url back into your app>
+```
+
+The user signs in if needed, consents at the provider, and comes back to `return?grant=<one-time code>` (or
+`return?grantError=denied|scopes|failed`). The app's **server** then redeems the code within 5 minutes:
+
+```
+POST https://account.awdlab.dev/api/grants/redeem   Authorization: Bearer <app secret>   {"code": "...", "userId": "<supertokens user id>"}
+-> 200 {"accessToken", "expiresAt", "email"}   (once; 404 for anything else)
+```
+
+- Kinds live in `src/server/grants.ts` (`google-planner-import`: Calendar + Tasks read-only, for `planner`). No refresh
+  tokens; nothing is stored beyond the 5 minutes.
+- Apps come from `GRANT_APPS` (JSON `[{id, origins, secret}]`); `return` must be on one of the app's origins.
+- Register `https://account.<domain>/api/grants/callback` on the Google client too. Until Google verifies the consent
+  screen for these scopes, only test users listed in the Google Cloud console can consent.
+
 ## What an app needs
 
 Backend: SuperTokens `Session.init({ cookieDomain: '.awdlab.dev' })` (no ThirdParty recipe), same connection URI and

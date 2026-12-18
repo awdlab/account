@@ -3,6 +3,8 @@ import express, { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { adoptMetadataHandles, authRouter } from './server/auth';
+import { connectRouter } from './server/connect';
+import { GrantStore, grantAppsFromEnv } from './server/grants';
 import { openHandles } from './server/handles';
 
 // Local dev: config from a git-ignored `.env` (see `.env.example`); the container gets its env from compose.
@@ -16,7 +18,9 @@ app.set('trust proxy', Number(process.env['TRUST_PROXY'] ?? 0));
 // Built on first use, so `ng build` (route extraction) never needs SuperTokens or the db.
 async function createApi(env: NodeJS.ProcessEnv): Promise<Router> {
   const handles = await openHandles(env['DB_PATH'] || './data/account.db');
-  const router = authRouter(env, handles);
+  const router = Router();
+  router.use(authRouter(env, handles));
+  router.use(connectRouter(env, { store: new GrantStore(), apps: grantAppsFromEnv(env) }));
   adoptMetadataHandles(handles).then(n => n && console.log(`adopted ${n} handle(s) from user metadata`), e => console.error('adopting handles failed', e));
   return router;
 }
