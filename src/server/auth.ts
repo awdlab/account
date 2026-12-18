@@ -70,6 +70,13 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
     res.json({ handle });
   });
 
+  /** The signed-in user's latest recovery request (status only), or null. */
+  r.get('/api/recovery', async (req: Request, res: Response) => {
+    const session = await Session.getSession(req, res, { sessionRequired: false });
+    if (!session) return void res.status(401).json({ error: 'no-session' });
+    const q = await handles.latestRequest(session.getUserId());
+    res.json(q && { oldHandle: q.oldHandle, status: q.status, createdAt: q.createdAt });
+  });
   /** A signed-in user asks for a lost account back; the admin is told by Discord DM and decides on /admin. */
   r.post('/api/recovery', async (req: Request, res: Response) => {
     const session = await Session.getSession(req, res);

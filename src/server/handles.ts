@@ -59,6 +59,9 @@ export async function openHandles(path: string) {
     async request(id: number): Promise<RecoveryRequest | null> {
       return ((await db.get('SELECT * FROM requests WHERE id = ?', id)) as RecoveryRequest | undefined) ?? null;
     },
+    async latestRequest(userId: string): Promise<RecoveryRequest | null> {
+      return ((await db.get('SELECT * FROM requests WHERE userId = ? ORDER BY id DESC LIMIT 1', userId)) as RecoveryRequest | undefined) ?? null;
+    },
     async openRequests(): Promise<RecoveryRequest[]> {
       return (await db.all("SELECT * FROM requests WHERE status = 'open' ORDER BY createdAt")) as RecoveryRequest[];
     },

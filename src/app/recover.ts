@@ -4,6 +4,7 @@ import { JigButton } from '@awdlab/jig/button';
 import { JigInput } from '@awdlab/jig/input';
 import { JigInputField } from '@awdlab/jig/input-field';
 import { getJson, sendJson } from './auth';
+import { Notice } from './notice';
 
 const MESSAGES: Record<string, string> = {
   'not-lost': "No lost account has that handle. It may belong to an active account or have been restored already.",
@@ -61,6 +62,7 @@ const MESSAGES: Record<string, string> = {
 })
 export class Recover {
   private readonly query = inject(ActivatedRoute).snapshot.queryParamMap;
+  private readonly notice = inject(Notice);
   protected readonly state = signal<'loading' | 'signed-out' | 'form' | 'sent'>('loading');
   protected readonly handle = signal('');
   protected readonly details = signal('');
@@ -80,6 +82,7 @@ export class Recover {
     const code = await sendJson('POST', '/api/recovery', { oldHandle: this.handle(), details: this.details() }).catch(() => 'network');
     this.busy.set(false);
     if (code) return this.error.set(MESSAGES[code] ?? "Couldn't send your request. Try again.");
+    this.notice.recovery.set({ oldHandle: this.handle().trim().replace(/^@/, ''), status: 'open' });
     this.state.set('sent');
   }
 }

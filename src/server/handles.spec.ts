@@ -25,6 +25,10 @@ describe('handles', () => {
     await h.setRequestStatus(id, 'rejected');
     expect(await h.openRequests()).toEqual([]);
     expect((await h.request(id))?.status).toBe('rejected');
+    expect((await h.latestRequest('new'))?.status).toBe('rejected');
+    const again = await h.addRequest('new', 'anna', 'More: I also made "Frost Loop".');
+    expect((await h.latestRequest('new'))?.id).toBe(again);
+    expect(await h.latestRequest('someone')).toBeNull();
   });
 
   it('adopt keeps an existing handle and skips one that is taken', async () => {
