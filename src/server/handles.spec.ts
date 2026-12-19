@@ -39,4 +39,18 @@ describe('handles', () => {
     expect(await h.adopt('b', 'bob')).toBe(true);
     expect(await h.get('a')).toBe('anna');
   });
+
+  it('tracks last sign-in, lists everything and forgets a user', async () => {
+    const h = await openHandles(':memory:');
+    await h.claim('a', 'anna');
+    await h.claim('b', 'bob');
+    await h.touch('a', 1);
+    await h.touch('a', 2);
+    await h.addRequest('a', 'old', 'twenty characters or more');
+    expect(await h.all()).toEqual({ handles: new Map([['a', 'anna'], ['b', 'bob']]), logins: new Map([['a', 2]]) });
+    await h.forget('a');
+    expect(await h.all()).toEqual({ handles: new Map([['b', 'bob']]), logins: new Map() });
+    expect(await h.latestRequest('a')).toBeNull();
+    expect(await h.ownerOf('anna')).toBeNull();
+  });
 });

@@ -15,3 +15,6 @@ body { font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif; color
 h1 { font-size: 1.75rem; line-height: 1.15; font-weight: 750; letter-spacing: -.03em; margin: 0 0 .5rem; }
 p { margin: 0 0 1.25rem; }
 .muted { color: var(--aw-muted); }
+
+/* /admin has a table of every account: give it room. :root beats the app shell's own main rule. */
+:root main:has(app-admin) { max-width: 72rem; }

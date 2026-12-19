@@ -1,4 +1,4 @@
-import { Component, afterNextRender, signal } from '@angular/core';
+import { Component, afterNextRender, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { JigButton } from '@awdlab/jig/button';
 import { sendJson, superTokens } from './auth';
@@ -10,7 +10,19 @@ interface Request {
   handle: string | null; emails: string[]; providers: string[]; signedUp: number | null;
 }
 
-/** `/admin`: recovery requests for accounts lost in the 2026-12 incident. Only for ADMIN_IDS. */
+interface Account {
+  id: string; handle: string | null; emails: string[]; providers: string[];
+  signedUp: number | null; lastLogin: number | null;
+  /** live: a normal user; recovered: linked to a lost user id; lost: only its handle is left (2026-12 incident). */
+  status: 'live' | 'recovered' | 'lost';
+}
+
+const ERRORS: Record<string, string> = {
+  taken: 'Someone else has that handle.', invalid: 'Use 3 to 20 lowercase letters, digits or underscores.',
+  blocked: "That handle isn't allowed.", self: "You can't delete your own account here.",
+};
+
+/** `/admin`: recovery requests for accounts lost in the 2026-12 incident, and every account. Only for ADMIN_IDS. */
 @Component({
   selector: 'app-admin',
   imports: [JigButton, RouterLink],
@@ -23,9 +35,28 @@ interface Request {
     blockquote { margin: 0 0 .75rem; padding: .5rem .75rem; background: #0000000a; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .actions { display: flex; gap: .75rem; justify-content: flex-end; }
     .warn { color: var(--aw-deep); font-weight: 600; }
+    section { margin-top: 2.5rem; }
+    .tools { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-bottom: .75rem; }
+    .tools input, .tools select, td input {
+      font: inherit; color: inherit; padding: .35rem .6rem; border: 1px solid #0003; border-radius: 8px; background: #fff;
+    }
+    .tools input { flex: 1 1 14rem; }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th { text-align: left; font-weight: 600; color: var(--aw-muted); white-space: nowrap; }
+    th, td { padding: .5rem .5rem; border-top: 1px solid #0002; vertical-align: top; }
+    td.when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    td.row-actions { white-space: nowrap; text-align: right; }
+    td.row-actions button + button { margin-left: .75rem; }
+    td input { width: 10rem; padding: .2rem .4rem; }
+    .id { display: block; font-size: .75rem; color: var(--aw-muted); font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+    .tag { display: inline-block; padding: .05rem .5rem; border-radius: 99px; font-size: .8rem; font-weight: 600; }
+    .tag.live { background: #0000000d; }
+    .tag.recovered { background: #d9f5e3; color: #0d5a2b; }
+    .tag.lost { background: #ffe0e7; color: var(--aw-deep); }
   `,
   template: `
-    <h1>Recovery requests</h1>
+    <h1>Admin</h1>
     @switch (state()) {
       @case ('loading') { <p class="muted" role="status">One moment…</p> }
       @case ('forbidden') {
@@ -33,6 +64,7 @@ interface Request {
         <a jigButton kind="primary" routerLink="/login">Sign in</a>
       }
       @default {
+        <h2>Recovery requests</h2>
         @for (q of requests(); track q.id) {
           <article>
             <h2>&#64;{{ q.oldHandle }} <span class="muted">#{{ q.id }} · {{ date(q.createdAt) }}</span></h2>
@@ -55,6 +87,59 @@ interface Request {
           <p class="muted">No open requests.</p>
         }
         @if (error()) { <p class="warn" role="alert">{{ error() }}</p> }
+
+        <section aria-labelledby="accounts">
+          <h2 id="accounts">Accounts</h2>
+          <p class="muted">{{ accounts().length }} in all · {{ count('live') }} live · {{ count('recovered') }} recovered ·
+            {{ count('lost') }} lost. Last sign-ins are tracked from this release on.</p>
+          <div class="tools">
+            <input type="search" placeholder="Handle, email or id" aria-label="Search accounts"
+              [value]="query()" (input)="query.set($any($event.target).value)" />
+            <select aria-label="Status" [value]="status()" (change)="status.set($any($event.target).value)">
+              <option value="">Any status</option><option value="live">Live</option>
+              <option value="recovered">Recovered</option><option value="lost">Lost</option>
+            </select>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>Handle</th><th>Email · sign-in</th><th>Status</th><th>Signed up</th><th>Last sign-in</th><th></th></tr></thead>
+              <tbody>
+                @for (a of shown(); track a.id) {
+                  <tr>
+                    <td>
+                      @if (editing() === a.id) {
+                        <form (submit)="saveHandle($event, a)">
+                          <input [value]="draft()" (input)="draft.set($any($event.target).value.toLowerCase())" maxlength="20"
+                            aria-label="New handle" autocapitalize="none" spellcheck="false" />
+                        </form>
+                      } @else {
+                        {{ a.handle ? '@' + a.handle : '—' }}
+                      }
+                      <span class="id">{{ a.id }}</span>
+                    </td>
+                    <td>{{ a.emails.join(', ') || '—' }}<br /><span class="muted">{{ a.providers.join(', ') }}</span></td>
+                    <td><span class="tag" [class]="a.status">{{ a.status }}</span></td>
+                    <td class="when">{{ day(a.signedUp) }}</td>
+                    <td class="when">{{ day(a.lastLogin) }}</td>
+                    <td class="row-actions">
+                      @if (editing() === a.id) {
+                        <button jigButton kind="link" type="button" (click)="editing.set(null)">Cancel</button>
+                        <button jigButton kind="primary" type="button" [disabled]="busy()" (click)="saveHandle($event, a)">Save</button>
+                      } @else {
+                        @if (a.status !== 'lost') {
+                          <button jigButton kind="link" type="button" [disabled]="busy()" (click)="edit(a)">Edit</button>
+                        }
+                        <button jigButton kind="link" type="button" [disabled]="busy()" (click)="remove(a)">Delete</button>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="6" class="muted">No accounts match.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
       }
     }
   `,
@@ -65,6 +150,20 @@ export class Admin {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly date = (t: number) => new Date(t).toLocaleString();
+  protected readonly day = (t: number | null) =>
+    t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+
+  protected readonly accounts = signal<Account[]>([]);
+  protected readonly query = signal('');
+  protected readonly status = signal('');
+  protected readonly editing = signal<string | null>(null);
+  protected readonly draft = signal('');
+  protected readonly count = (s: Account['status']) => this.accounts().filter(a => a.status === s).length;
+  protected readonly shown = computed(() => {
+    const q = this.query().trim().toLowerCase().replace(/^@/, ''), s = this.status();
+    return this.accounts().filter(a => (!s || a.status === s) &&
+      (!q || [a.id, a.handle ?? '', ...a.emails].some(v => v.toLowerCase().includes(q))));
+  });
 
   constructor() {
     afterNextRender(() => this.load());
@@ -75,7 +174,41 @@ export class Admin {
     const res = await fetch('/api/admin/requests', { credentials: 'include' });
     if (!res.ok) return this.state.set('forbidden');
     this.requests.set(await res.json());
+    const accounts = await fetch('/api/admin/accounts', { credentials: 'include' });
+    if (accounts.ok) this.accounts.set(await accounts.json());
+    else this.error.set("Couldn't load the accounts.");
     this.state.set('list');
+  }
+
+  protected edit(a: Account) {
+    this.editing.set(a.id);
+    this.draft.set(a.handle ?? '');
+  }
+
+  protected async saveHandle(e: Event, a: Account) {
+    e.preventDefault();
+    this.busy.set(true);
+    const code = await sendJson('PUT', `/api/admin/accounts/${encodeURIComponent(a.id)}/handle`, { handle: this.draft().trim() })
+      .catch(() => 'network');
+    this.busy.set(false);
+    this.error.set(code ? ERRORS[code] ?? `That didn't work: ${code}` : '');
+    if (code) return;
+    this.editing.set(null);
+    await this.load();
+  }
+
+  protected async remove(a: Account) {
+    const name = a.handle ?? a.id;
+    const what = a.status === 'lost'
+      ? `This forgets the lost account @${name}: its handle becomes free and it can no longer be recovered.`
+      : `This permanently deletes ${a.handle ? '@' + name : name} (${a.emails.join(', ') || 'no email'}): sign-in, sessions and handle. ` +
+        `Data the apps keep under ${a.id} stays there.`;
+    if (prompt(`${what} This can't be undone.\n\nType "${name}" to confirm.`)?.trim() !== name) return;
+    this.busy.set(true);
+    const code = await sendJson('DELETE', `/api/admin/accounts/${encodeURIComponent(a.id)}`).catch(() => 'network');
+    this.busy.set(false);
+    this.error.set(code ? ERRORS[code] ?? `That didn't work: ${code}` : '');
+    await this.load();
   }
 
   protected async decide(q: Request, action: 'approve' | 'reject') {

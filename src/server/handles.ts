@@ -18,6 +18,8 @@ export async function openHandles(path: string) {
   // Requests to get an account lost in the 2026-12 incident back (see README).
   await db.exec(`CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, userId TEXT NOT NULL, oldHandle TEXT NOT NULL,
     details TEXT NOT NULL, createdAt INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open')`);
+  // When each user last signed in (a new session here). Unknown for anyone who hasn't since this table came in.
+  await db.exec('CREATE TABLE IF NOT EXISTS logins (userId TEXT PRIMARY KEY, at INTEGER NOT NULL)');
   return {
     async get(userId: string): Promise<string | null> {
       return ((await db.get('SELECT handle FROM handles WHERE userId = ?', userId)) as { handle: string } | undefined)?.handle ?? null;
@@ -67,6 +69,19 @@ export async function openHandles(path: string) {
     },
     async setRequestStatus(id: number, status: 'approved' | 'rejected'): Promise<void> {
       await db.run('UPDATE requests SET status = ? WHERE id = ?', status, id);
+    },
+    async touch(userId: string, at = Date.now()): Promise<void> {
+      await db.run('INSERT INTO logins(userId, at) VALUES (?, ?) ON CONFLICT(userId) DO UPDATE SET at = excluded.at', userId, at);
+    },
+    /** Every stored handle and last sign-in, by user id (for /admin). */
+    async all(): Promise<{ handles: Map<string, string>; logins: Map<string, number> }> {
+      const h = (await db.all('SELECT userId, handle FROM handles')) as { userId: string; handle: string }[];
+      const l = (await db.all('SELECT userId, at FROM logins')) as { userId: string; at: number }[];
+      return { handles: new Map(h.map(r => [r.userId, r.handle])), logins: new Map(l.map(r => [r.userId, r.at])) };
+    },
+    /** Drops everything stored about the user here: handle (freed), last sign-in, recovery requests. */
+    async forget(userId: string): Promise<void> {
+      for (const t of ['handles', 'logins', 'requests']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
     },
     close: () => db.close(),
   };

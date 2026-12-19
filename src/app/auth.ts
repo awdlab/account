@@ -49,8 +49,8 @@ export async function getJson<T>(url: string): Promise<T | null> {
   return res.ok ? (res.json() as Promise<T>) : null;
 }
 
-/** PUT/POST with a JSON body; the `error` code of a refused request, or null. */
-export async function sendJson(method: 'PUT' | 'POST', url: string, body: unknown = {}): Promise<string | null> {
+/** PUT/POST/DELETE with a JSON body; the `error` code of a refused request, or null. */
+export async function sendJson(method: 'PUT' | 'POST' | 'DELETE', url: string, body: unknown = {}): Promise<string | null> {
   await superTokens();
   const res = await fetch(url, { method, credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   if (res.ok) return null;

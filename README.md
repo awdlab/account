@@ -87,6 +87,9 @@ dropped every user. Their data in the apps is still there under their old user i
 - `/admin` (users in `ADMIN_IDS`, comma separated): open requests. "Link old account" maps the requester's SuperTokens
   user to the old user id (`createUserIdMapping`), so every app sees the old id and data again, with the old handle.
   Anything an app stored under the new id meanwhile is not merged. Check the details yourself first.
+- `/admin` also lists every account: live, recovered (has a user id mapping) or lost (only its handle is left), with
+  sign-up and last sign-in (stamped on every new session from this release on). Admins can change a handle or delete an
+  account for good (core user, sessions, metadata, handle, requests); data the apps keep under that id stays.
 
 Discord DMs need a bot: discord.com/developers → New Application → Bot → Reset Token (`DISCORD_BOT_TOKEN`). Invite it
 to any server you are in (OAuth2 → URL Generator → scope `bot`, no permissions): a bot can only DM people it shares a

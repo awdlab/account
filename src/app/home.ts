@@ -29,7 +29,7 @@ const PROVIDER_NAMES: Record<string, string> = { google: 'Google', discord: 'Dis
       </dl>
       <div class="actions">
         @if (host(); as h) { <a jigButton kind="primary" [href]="back()">Back to {{ h }}</a> }
-        @if (m.admin) { <a jigButton kind="link" routerLink="/admin">Recovery requests</a> }
+        @if (m.admin) { <a jigButton kind="link" routerLink="/admin">Admin</a> }
         <button jigButton kind="link" type="button" (click)="signOut()">Sign out of all apps</button>
       </div>
     } @else {

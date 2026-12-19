@@ -27,7 +27,15 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
     supertokens: { connectionURI: uri, apiKey: env['SUPERTOKENS_API_KEY'] },
     recipeList: [
       ThirdParty.init({ signInAndUpFeature: { providers } }),
-      Session.init({ cookieDomain: env['COOKIE_DOMAIN'] || undefined }),
+      Session.init({
+        cookieDomain: env['COOKIE_DOMAIN'] || undefined,
+        // Every sign-in to any awdlab app happens here, so a new session is a sign-in: stamp it for /admin.
+        override: { functions: orig => ({ ...orig, async createNewSession(input) {
+          const session = await orig.createNewSession(input);
+          handles.touch(input.userId).catch(e => console.error('stamping the sign-in failed', e));
+          return session;
+        } }) },
+      }),
       UserMetadata.init(),
     ],
   });
@@ -54,19 +62,25 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
     });
   });
   const STATUS: Record<Exclude<ClaimResult, 'ok'>, number> = { invalid: 400, blocked: 400, taken: 409 };
+  /** Stores the handle here and in the user metadata, which apps read: never let the two disagree. */
+  const setHandle = async (id: string, raw: unknown) => {
+    const before = await handles.get(id);
+    const claimed = await handles.claim(id, typeof raw === 'string' ? raw : '');
+    if (claimed.result !== 'ok') return claimed;
+    try {
+      await UserMetadata.updateUserMetadata(id, { handle: claimed.handle });
+    } catch (e) {
+      await handles.restore(id, before);
+      throw e;
+    }
+    return claimed;
+  };
   r.put('/api/me/handle', async (req: Request, res: Response) => {
     const session = await Session.getSession(req, res);
-    const id = session.getUserId(), before = await handles.get(id);
-    const { result, handle } = await handles.claim(id, typeof req.body?.handle === 'string' ? req.body.handle : '');
+    const { result, handle } = await setHandle(session.getUserId(), req.body?.handle);
     if (result === 'taken' && (await lostOwner(String(req.body.handle).trim().toLowerCase())))
       return void res.status(409).json({ error: 'lost' });
     if (result !== 'ok') return void res.status(STATUS[result]).json({ error: result });
-    try {
-      await UserMetadata.updateUserMetadata(id, { handle });
-    } catch (e) {
-      await handles.restore(id, before); // apps read the metadata: never let the two disagree
-      throw e;
-    }
     res.json({ handle });
   });
 
@@ -120,6 +134,44 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
     await UserMetadata.updateUserMetadata(oldId, { handle: q.oldHandle });
     await handles.setRequestStatus(q.id, 'approved');
     res.json({ userId: oldId, handle: q.oldHandle });
+  });
+  /**
+   * Every account: the core's users (live, or recovered: mapped to a lost user id) and the lost ones, which only have a
+   * handle here. ponytail: one core call per user for the mapping; fine for a few thousand, page it if it gets slow.
+   */
+  r.get('/api/admin/accounts', async (_req: Request, res: Response) => {
+    const { handles: byId, logins } = await handles.all();
+    const users = [];
+    let paginationToken: string | undefined;
+    do {
+      const page = await supertokens.getUsersNewestFirst({ tenantId: 'public', limit: 500, paginationToken });
+      users.push(...(await Promise.all(page.users.map(async u => ({
+        id: u.id, handle: byId.get(u.id) ?? null, emails: u.emails, providers: u.thirdParty.map(t => t.id),
+        signedUp: u.timeJoined as number | null, lastLogin: logins.get(u.id) ?? null,
+        status: (await supertokens.getUserIdMapping({ userId: u.id, userIdType: 'ANY' })).status === 'OK' ? 'recovered' : 'live',
+      })))));
+      paginationToken = page.nextPaginationToken;
+    } while (paginationToken);
+    const live = new Set(users.map(u => u.id));
+    for (const [id, handle] of byId) if (!live.has(id))
+      users.push({ id, handle, emails: [], providers: [], signedUp: null, lastLogin: logins.get(id) ?? null, status: 'lost' });
+    res.json(users);
+  });
+  r.put('/api/admin/accounts/:id/handle', async (req: Request, res: Response) => {
+    const id = String(req.params['id']);
+    if (!(await supertokens.getUser(id))) return void res.status(404).json({ error: 'no-user' });
+    const { result, handle } = await setHandle(id, req.body?.handle);
+    if (result !== 'ok') return void res.status(STATUS[result]).json({ error: result });
+    res.json({ handle });
+  });
+  /** Deletes the user from the core (sessions, metadata, id mapping) and frees their handle. Apps keep their own data. */
+  r.delete('/api/admin/accounts/:id', async (req: Request, res: Response) => {
+    const id = String(req.params['id']);
+    const session = await Session.getSession(req, res);
+    if (id === session.getUserId()) return void res.status(400).json({ error: 'self' });
+    if (await supertokens.getUser(id)) await supertokens.deleteUser(id);
+    await handles.forget(id);
+    res.json({});
   });
   r.post('/api/admin/requests/:id/reject', async (req: Request, res: Response) => {
     await handles.setRequestStatus(Number(req.params['id']), 'rejected');
