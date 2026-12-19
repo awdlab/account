@@ -20,6 +20,8 @@ interface Account {
 const ERRORS: Record<string, string> = {
   taken: 'Someone else has that handle.', invalid: 'Use 3 to 20 lowercase letters, digits or underscores.',
   blocked: "That handle isn't allowed.", self: "You can't delete your own account here.",
+  'already-linked': 'That account is already linked to an old one.', 'not-lost': 'That account is not lost (any more).',
+  'no-user': 'No such account.',
 };
 
 /** `/admin`: recovery requests for accounts lost in the 2026-12 incident, and every account. Only for ADMIN_IDS. */
@@ -126,7 +128,9 @@ const ERRORS: Record<string, string> = {
                         <button jigButton kind="link" type="button" (click)="editing.set(null)">Cancel</button>
                         <button jigButton kind="primary" type="button" [disabled]="busy()" (click)="saveHandle($event, a)">Save</button>
                       } @else {
-                        @if (a.status !== 'lost') {
+                        @if (a.status === 'lost') {
+                          <button jigButton kind="link" type="button" [disabled]="busy()" (click)="link(a)">Link…</button>
+                        } @else {
                           <button jigButton kind="link" type="button" [disabled]="busy()" (click)="edit(a)">Edit</button>
                         }
                         <button jigButton kind="link" type="button" [disabled]="busy()" (click)="remove(a)">Delete</button>
@@ -194,6 +198,26 @@ export class Admin {
     this.error.set(code ? ERRORS[code] ?? `That didn't work: ${code}` : '');
     if (code) return;
     this.editing.set(null);
+    await this.load();
+  }
+
+  /** Gives the lost account `old` to a live user the admin names, without them having asked. */
+  protected async link(old: Account) {
+    const who = prompt(`Give @${old.handle} (old id ${old.id}) to which new account? Its handle, email or id:`)
+      ?.trim().toLowerCase().replace(/^@/, '');
+    if (!who) return;
+    const matches = this.accounts().filter(a => a.status === 'live' &&
+      [a.id, a.handle ?? '', ...a.emails].some(v => v.toLowerCase() === who));
+    if (matches.length !== 1)
+      return this.error.set(matches.length ? `"${who}" matches ${matches.length} accounts: use the id.` : `No live account is "${who}".`);
+    const to = matches[0];
+    if (!confirm(`Link @${old.handle} to ${to.handle ? '@' + to.handle + ', ' : ''}${to.emails.join(', ') || to.id}? ` +
+      `They are signed out, and their next sign-in is the old account with its data and handle. ` +
+      `What they did as ${to.handle ? '@' + to.handle : 'the new account'} is not merged. This can't be undone here.`)) return;
+    this.busy.set(true);
+    const code = await sendJson('POST', `/api/admin/accounts/${encodeURIComponent(old.id)}/link`, { userId: to.id }).catch(() => 'network');
+    this.busy.set(false);
+    this.error.set(code ? ERRORS[code] ?? `That didn't work: ${code}` : '');
     await this.load();
   }
 

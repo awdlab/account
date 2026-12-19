@@ -119,21 +119,38 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
     })));
   });
   /**
-   * Gives the requester their lost account back: their new SuperTokens user is mapped to the old user id, so every app
-   * sees the old id (and its data) again, with the old handle. What an app stored under the new id is not merged.
+   * Gives a new user their lost account back: their SuperTokens user is mapped to the old user id, so every app sees the
+   * old id (and its data) again, with the old handle. What an app stored under the new id is not merged. Their sessions
+   * end: the next sign-in is the old account. Returns an error code, or null.
    */
+  const link = async (newId: string, oldHandle: string): Promise<string | null> => {
+    const oldId = await lostOwner(oldHandle);
+    if (!oldId) return 'not-lost';
+    if (!(await supertokens.getUser(newId))) return 'no-user';
+    if ((await supertokens.getUserIdMapping({ userId: newId, userIdType: 'ANY' })).status === 'OK') return 'already-linked';
+    await Session.revokeAllSessionsForUser(newId);
+    const { status } = await supertokens.createUserIdMapping({ superTokensUserId: newId, externalUserId: oldId, force: true });
+    if (status !== 'OK') return status;
+    await handles.restore(newId, null); // the old row still has the old handle
+    await UserMetadata.updateUserMetadata(oldId, { handle: oldHandle });
+    for (const q of await handles.openRequests())
+      if (q.userId === newId && q.oldHandle === oldHandle) await handles.setRequestStatus(q.id, 'approved');
+    return null;
+  };
   r.post('/api/admin/requests/:id/approve', async (req: Request, res: Response) => {
     const q = await handles.request(Number(req.params['id']));
     if (!q || q.status !== 'open') return void res.status(404).json({ error: 'no-request' });
-    const oldId = await lostOwner(q.oldHandle);
-    if (!oldId) return void res.status(409).json({ error: 'not-lost' });
-    await Session.revokeAllSessionsForUser(q.userId);
-    const { status } = await supertokens.createUserIdMapping({ superTokensUserId: q.userId, externalUserId: oldId, force: true });
-    if (status !== 'OK') return void res.status(409).json({ error: status });
-    await handles.restore(q.userId, null); // the old row still has the old handle
-    await UserMetadata.updateUserMetadata(oldId, { handle: q.oldHandle });
-    await handles.setRequestStatus(q.id, 'approved');
-    res.json({ userId: oldId, handle: q.oldHandle });
+    const error = await link(q.userId, q.oldHandle);
+    if (error) return void res.status(409).json({ error });
+    res.json({ handle: q.oldHandle });
+  });
+  /** The same without a request: the admin knows who the new user is. `:id` is the lost account's old user id. */
+  r.post('/api/admin/accounts/:id/link', async (req: Request, res: Response) => {
+    const oldHandle = await handles.get(String(req.params['id']));
+    if (!oldHandle) return void res.status(404).json({ error: 'no-user' });
+    const error = await link(String(req.body?.userId ?? ''), oldHandle);
+    if (error) return void res.status(409).json({ error });
+    res.json({ handle: oldHandle });
   });
   /**
    * Every account: the core's users (live, or recovered: mapped to a lost user id) and the lost ones, which only have a
