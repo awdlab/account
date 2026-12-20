@@ -2,7 +2,7 @@ import { AngularNodeAppEngine, createNodeRequestHandler, isMainModule, writeResp
 import express, { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { adoptMetadataHandles, authRouter } from './server/auth';
+import { adminIds, adoptMetadataHandles, authRouter, syncAdmins } from './server/auth';
 import { connectRouter } from './server/connect';
 import { GrantStore, grantAppsFromEnv } from './server/grants';
 import { openHandles } from './server/handles';
@@ -24,6 +24,7 @@ async function createApi(env: NodeJS.ProcessEnv): Promise<Router> {
   router.use(authRouter(env, handles, apps));
   router.use(connectRouter(env, { store: new GrantStore(), apps }));
   router.use(legalRouter(legal, env['APP_URL']!, handles));
+  syncAdmins(adminIds(env)).then(n => n && console.log(`synced the admin flag of ${n} user(s)`), e => console.error('syncing admins failed', e));
   adoptMetadataHandles(handles).then(n => n && console.log(`adopted ${n} handle(s) from user metadata`), e => console.error('adopting handles failed', e));
   return router;
 }

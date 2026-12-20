@@ -22,6 +22,7 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
     const clientId = env[`${id.toUpperCase()}_CLIENT_ID`], clientSecret = env[`${id.toUpperCase()}_CLIENT_SECRET`];
     return clientId && clientSecret ? [{ config: { thirdPartyId: id, clients: [{ clientId, clientSecret }] } }] : [];
   });
+  const admins = adminIds(env);
   supertokens.init({
     framework: 'express',
     appInfo: { appName: 'awdlab account', apiDomain: appUrl, websiteDomain: appUrl, apiBasePath: '/api/auth', websiteBasePath: '/auth' },
@@ -32,10 +33,21 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
         cookieDomain: env['COOKIE_DOMAIN'] || undefined,
         // Every sign-in to any awdlab app happens here, so a new session is a sign-in: stamp it for /admin.
         // The terms the user accepted ride in the access token (`terms: {doc: version}`), so apps check them offline.
+        // So does `admin: true` for ADMIN_IDS. The user metadata mirrors it (for apps checking someone else), and every
+        // refresh, here and in the apps (@awdlab/account), re-reads it: a change reaches open sessions within an hour.
         override: { functions: orig => ({ ...orig, async createNewSession(input) {
           const terms = await handles.acceptedTerms(input.userId).catch(() => ({}));
-          const session = await orig.createNewSession({ ...input, accessTokenPayload: { ...input.accessTokenPayload, terms } });
+          const admin = admins.has(input.userId);
+          await UserMetadata.updateUserMetadata(input.userId, { admin: admin || null }).catch(e => console.error('mirroring the admin flag failed', e));
+          const session = await orig.createNewSession({
+            ...input, accessTokenPayload: { ...input.accessTokenPayload, terms, ...(admin && { admin: true }) },
+          });
           handles.touch(input.userId).catch(e => console.error('stamping the sign-in failed', e));
+          return session;
+        }, async refreshSession(input) {
+          const session = await orig.refreshSession(input);
+          const admin = admins.has(session.getUserId());
+          if (admin !== (session.getAccessTokenPayload()['admin'] === true)) await session.mergeIntoAccessTokenPayload({ admin: admin || null });
           return session;
         } }) },
       }),
@@ -48,7 +60,6 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
   r.use(middleware());
   r.get('/api/providers', (_req, res) => void res.json(enabled));
   r.use('/api', express.json({ limit: '16kb' }));
-  const admins = new Set((env['ADMIN_IDS'] ?? '').split(',').map(s => s.trim()).filter(Boolean));
   /** A handle whose owner the core no longer has: an account lost in the 2026-12 incident (see README). */
   const lostOwner = async (handle: string): Promise<string | null> => {
     const owner = await handles.ownerOf(handle);
@@ -255,6 +266,29 @@ async function notifyAdmin(env: NodeJS.ProcessEnv, content: string): Promise<voi
   };
   const dm = await call('/users/@me/channels', { recipient_id });
   await call(`/channels/${dm.id}/messages`, { content: content.slice(0, 2000), allowed_mentions: { parse: [] } });
+}
+
+/** ADMIN_IDS: comma separated user ids. */
+export const adminIds = (env: NodeJS.ProcessEnv) => new Set((env['ADMIN_IDS'] ?? '').split(',').map(s => s.trim()).filter(Boolean));
+
+/**
+ * Mirrors ADMIN_IDS into the user metadata (`admin: true`), which apps read through @awdlab/account: sets it for the
+ * listed users and drops it everywhere else. Walks every user at startup.
+ * ponytail: fine for a few thousand users; keep a list of metadata admins if the walk gets slow.
+ */
+export async function syncAdmins(admins: Set<string>): Promise<number> {
+  let changed = 0, paginationToken: string | undefined;
+  do {
+    const page = await supertokens.getUsersNewestFirst({ tenantId: 'public', limit: 500, paginationToken });
+    for (const u of page.users) {
+      const want = admins.has(u.id);
+      if (((await UserMetadata.getUserMetadata(u.id)).metadata['admin'] === true) === want) continue;
+      await UserMetadata.updateUserMetadata(u.id, { admin: want || null });
+      changed++;
+    }
+    paginationToken = page.nextPaginationToken;
+  } while (paginationToken);
+  return changed;
 }
 
 /**

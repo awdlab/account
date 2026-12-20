@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import supertokens from 'supertokens-node';
 import Session from 'supertokens-node/recipe/session';
 import UserMetadata from 'supertokens-node/recipe/usermetadata';
-import { account, accountOrigin, type Account, type TermsState } from './index.js';
+import { account, accountOrigin, adminClaim, type Account, type TermsState } from './index.js';
 
 export * from './index.js';
 
@@ -51,7 +51,20 @@ export function initServer(env: NodeJS.ProcessEnv, opts: ServerOptions, framewor
     appInfo: { appName: opts.product, apiDomain: appUrl, websiteDomain: appUrl, apiBasePath: '/api/auth', websiteBasePath: '/auth' },
     supertokens: { connectionURI: uri, apiKey: env['SUPERTOKENS_API_KEY'] },
     // ponytail: olderCookieDomain '' clears host-only cookies from before the shared domain; drop it after 2027-04-01.
-    recipeList: [Session.init({ cookieDomain, olderCookieDomain: cookieDomain ? '' : undefined }), UserMetadata.init()],
+    recipeList: [
+      Session.init({
+        cookieDomain,
+        olderCookieDomain: cookieDomain ? '' : undefined,
+        // Refreshes happen here, in each app: keep the token's admin claim in step with the account app's user metadata.
+        override: { functions: orig => ({ ...orig, async refreshSession(input) {
+          const s = await orig.refreshSession(input);
+          const admin = await adminOf(s.getUserId()).catch(() => null);
+          if (admin !== null && admin !== adminClaim(s.getAccessTokenPayload())) await s.mergeIntoAccessTokenPayload({ admin: admin || null });
+          return s;
+        } }) },
+      }),
+      UserMetadata.init(),
+    ],
   });
   return { dev: false, devCookie, account: acc };
 }
@@ -65,6 +78,18 @@ export async function handleOf(userId: string): Promise<string | null> {
   return typeof h === 'string' && HANDLE_RE.test(h) ? h : null;
 }
 
+/**
+ * Whether the account app made `userId` an admin (its ADMIN_IDS, mirrored into the user metadata). For a user other than
+ * the signed-in one, or a request without a session (e.g. an API token); the signed-in user's `session().admin` needs no
+ * lookup.
+ */
+export async function adminOf(userId: string): Promise<boolean> {
+  return (await UserMetadata.getUserMetadata(userId)).metadata['admin'] === true;
+}
+
+/** In dev mode (no SuperTokens core) the dev user with this id is the admin. Anyone can be anyone there anyway. */
+export const DEV_ADMIN_ID = 'dev-admin';
+
 /** The user id from the dev cookie's value; anything odd reads as signed out. Dev mode only: anyone can forge it. */
 export const devUserId = (value: string | undefined): string | null => (value && /^[\w.-]{1,64}$/.test(value) ? value : null);
 
@@ -72,6 +97,8 @@ export const devUserId = (value: string | undefined): string | null => (value &&
 export interface SessionInfo {
   userId: string;
   payload: Record<string, unknown> | null;
+  /** The token's admin claim (`adminClaim`); in dev mode the user `DEV_ADMIN_ID`. */
+  admin: boolean;
 }
 
 /** The terms gate's answer for a request (`requireTerms` in the adapters). */

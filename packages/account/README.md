@@ -44,6 +44,7 @@ acc.loginUrl();      // links: sign-in, terms, account page (all come back to th
 acc.accountUrl();
 await acc.links();   // footer: [{ label: 'Impressum' | 'Privacy' | 'Terms', href }], only what is set up
 await acc.payload(); // the access token payload, null when signed out
+await acc.admin();   // the token's admin claim: show admin UI (the server still checks)
 ```
 
 `acc.fetch` is plain `fetch` plus the above; wrap it into the app's own typed client.
@@ -70,7 +71,8 @@ app.post('/api/account/:event', express.json(), auth.hooks({
 }));
 app.use('/api', auth.requireTerms);      // 403 { error: 'terms', termsRequired } / x-terms-outdated
 app.get('/api/me', async (req, res) => {
-  const s = await auth.session(req, res); // { userId, payload } | null
+  const s = await auth.session(req, res); // { userId, payload, admin } | null
+  if (!s?.admin) return void res.status(403).end(); // an admin-only route
 });
 app.use(auth.errorHandler);              // session errors → 401 (the browser SDK refreshes and retries)
 ```
@@ -91,7 +93,8 @@ app.get('/api/me', async c => {
 });
 ```
 
-Also there: `auth.handleOf(userId)` (the user's awdlab handle), `auth.userId(...)`, `auth.account` (legal links and
+Also there: `auth.handleOf(userId)` (the user's awdlab handle), `auth.adminOf(userId)` (whether someone else, or a
+request without a session, is an admin), `auth.userId(...)`, `auth.account` (legal links and
 terms on the server). Framework-neutral pieces (`initServer`, `termsGate`, `handleAccountHook`) are in
 `@awdlab/account/server`.
 
@@ -101,6 +104,13 @@ The account app puts the accepted versions into the access token (`terms: { acco
 accepted block the API (403); an older accepted version lets requests through (the old version binds the user until
 they accept the new one), and `checkTermsOnStart` sends them to accept at the next app start. Never redirect
 mid-session: it would lose the user's work.
+
+## Admins
+
+The account app's `ADMIN_IDS` are the admins of every awdlab app: it puts `admin: true` into their access token and their
+user metadata. Check the signed-in user with `session().admin` (the token, no lookup) and anyone else with
+`auth.adminOf(userId)` (the metadata). Each app's session refresh re-reads the metadata, so a change reaches open
+sessions within an hour. In dev mode the dev user `dev-admin` (`DEV_ADMIN_ID`) is the admin.
 
 ## Account hooks
 

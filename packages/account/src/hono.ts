@@ -3,7 +3,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { CollectingResponse, PreParsedRequest, errorHandler, middleware } from 'supertokens-node/framework/custom';
 import Session from 'supertokens-node/recipe/session';
 import type { HTTPMethod } from 'supertokens-node/types';
-import { devUserId, handleAccountHook, handleOf, initServer, termsGate, type Account, type AccountHooks, type ServerOptions, type SessionInfo } from './server.js';
+import { adminClaim, adminOf, DEV_ADMIN_ID, devUserId, handleAccountHook, handleOf, initServer, termsGate, type Account, type AccountHooks, type ServerOptions, type SessionInfo } from './server.js';
 
 export * from './server.js';
 
@@ -49,6 +49,8 @@ export interface HonoAuth {
   session(c: Context): Promise<SessionInfo | null | Response>;
   userId(c: Context): Promise<string | null | Response>;
   handleOf(userId: string): Promise<string | null>;
+  /** Whether `userId` is an admin, for anyone but the signed-in user (use `session().admin` for them). */
+  adminOf(userId: string): Promise<boolean>;
   devLogin: ((c: Context, userId: string) => void) | undefined;
   routes: MiddlewareHandler;
   requireTerms: MiddlewareHandler;
@@ -73,13 +75,13 @@ export function honoAuth(env: NodeJS.ProcessEnv, opts: ServerOptions): HonoAuth 
   const session = async (c: Context): Promise<SessionInfo | null | Response> => {
     if (setup.dev) {
       const userId = devUserId(getCookie(c, setup.devCookie));
-      return userId ? { userId, payload: null } : null;
+      return userId ? { userId, payload: null, admin: userId === DEV_ADMIN_ID } : null;
     }
     const req = stRequest(c), res = new CollectingResponse();
     try {
       const s = await Session.getSession(req, res, { sessionRequired: false });
       applyHeaders(c, res);
-      return s ? { userId: s.getUserId(), payload: s.getAccessTokenPayload() } : null;
+      return s ? { userId: s.getUserId(), payload: s.getAccessTokenPayload(), admin: adminClaim(s.getAccessTokenPayload()) } : null;
     } catch (err) {
       return errorResponse(c, req, err);
     }
@@ -120,6 +122,7 @@ export function honoAuth(env: NodeJS.ProcessEnv, opts: ServerOptions): HonoAuth 
       return s instanceof Response ? s : (s?.userId ?? null);
     },
     handleOf: (userId: string) => (setup.dev ? Promise.resolve(null) : handleOf(userId)),
+    adminOf: (userId: string) => (setup.dev ? Promise.resolve(userId === DEV_ADMIN_ID) : adminOf(userId)),
     /** Dev mode only: signs `userId` in through the dev cookie. */
     devLogin: setup.dev
       ? (c: Context, userId: string) => setCookie(c, setup.devCookie, userId, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 365 * 86_400 })

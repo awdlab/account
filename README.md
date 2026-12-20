@@ -114,7 +114,8 @@ dropped every user. Their data in the apps is still there under their old user i
   core) says so and links there too. Handles of live or restored accounts are just "taken".
 - `/recover`: a signed-in user names their old handle and describes the account. The request is stored and the admin
   gets a Discord DM (`DISCORD_BOT_TOKEN`, `DISCORD_NOTIFY_USER_ID`; unset or `placeholder`: only logged).
-- `/admin` (users in `ADMIN_IDS`, comma separated): open requests. "Link old account" maps the requester's SuperTokens
+- `/admin` (users in `ADMIN_IDS`, comma separated; they are the admins of every awdlab app too: `admin: true` in their
+  access token and user metadata, see the package README): open requests. "Link old account" maps the requester's SuperTokens
   user to the old user id (`createUserIdMapping`), so every app sees the old id and data again, with the old handle.
   Anything an app stored under the new id meanwhile is not merged. Check the details yourself first.
 - `/admin` also lists every account: live, recovered (has a user id mapping) or lost (only its handle is left), with

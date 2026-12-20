@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { account, termsState } from './index.js';
+import { account, adminClaim, termsState } from './index.js';
 import { handleAccountHook } from './server.js';
 
 const LEGAL = { impressum: 'https://account.x/impressum', privacy: 'https://account.x/privacy', terms: { account: 2, recipes: 1 } };
@@ -12,6 +12,13 @@ describe('termsState', () => {
     expect(termsState(LEGAL.terms, 'planner', { terms: { account: 2 } })).toEqual({ missing: [], outdated: [] }); // no planner terms
     expect(termsState(LEGAL.terms, 'recipes', undefined)).toEqual({ missing: ['account', 'recipes'], outdated: [] });
     expect(termsState({}, 'recipes', undefined)).toEqual({ missing: [], outdated: [] }); // no LEGAL_DIR
+  });
+});
+
+describe('adminClaim', () => {
+  it('is true only for admin: true', () => {
+    expect(adminClaim({ admin: true })).toBe(true);
+    expect([adminClaim({ admin: 'true' }), adminClaim({}), adminClaim(null), adminClaim(undefined)]).toEqual([false, false, false, false]);
   });
 });
 

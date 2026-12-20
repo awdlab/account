@@ -1,7 +1,7 @@
 import type { ErrorRequestHandler, Request, RequestHandler, Response } from 'express';
 import { errorHandler, middleware } from 'supertokens-node/framework/express';
 import Session from 'supertokens-node/recipe/session';
-import { devUserId, handleAccountHook, handleOf, initServer, termsGate, type Account, type AccountHooks, type ServerOptions, type SessionInfo } from './server.js';
+import { adminClaim, adminOf, DEV_ADMIN_ID, devUserId, handleAccountHook, handleOf, initServer, termsGate, type Account, type AccountHooks, type ServerOptions, type SessionInfo } from './server.js';
 
 export * from './server.js';
 
@@ -25,6 +25,8 @@ export interface ExpressAuth {
   session(req: Request, res: Response): Promise<SessionInfo | null>;
   userId(req: Request, res: Response): Promise<string | null>;
   handleOf(userId: string): Promise<string | null>;
+  /** Whether `userId` is an admin, for anyone but the signed-in user (use `session().admin` for them). */
+  adminOf(userId: string): Promise<boolean>;
   devLogin: ((res: Response, userId: string) => void) | undefined;
   middleware: RequestHandler;
   errorHandler: ErrorRequestHandler;
@@ -41,10 +43,10 @@ export function expressAuth(env: NodeJS.ProcessEnv, opts: ServerOptions): Expres
   const session = async (req: Request, res: Response): Promise<SessionInfo | null> => {
     if (setup.dev) {
       const userId = devUserId(cookieOf(req, setup.devCookie));
-      return userId ? { userId, payload: null } : null;
+      return userId ? { userId, payload: null, admin: userId === DEV_ADMIN_ID } : null;
     }
     const s = await Session.getSession(req, res, { sessionRequired: false });
-    return s ? { userId: s.getUserId(), payload: s.getAccessTokenPayload() } : null;
+    return s ? { userId: s.getUserId(), payload: s.getAccessTokenPayload(), admin: adminClaim(s.getAccessTokenPayload()) } : null;
   };
 
   /** 403 `{ error: 'terms', termsRequired }` for terms the user never accepted; `x-terms-outdated` for outdated ones. */
@@ -71,6 +73,7 @@ export function expressAuth(env: NodeJS.ProcessEnv, opts: ServerOptions): Expres
     session,
     userId: async (req: Request, res: Response) => (await session(req, res))?.userId ?? null,
     handleOf: (userId: string) => (setup.dev ? Promise.resolve(null) : handleOf(userId)),
+    adminOf: (userId: string) => (setup.dev ? Promise.resolve(userId === DEV_ADMIN_ID) : adminOf(userId)),
     /** Dev mode only: signs `userId` in through the dev cookie. */
     devLogin: setup.dev
       ? (res: Response, userId: string) => void res.cookie(setup.devCookie, userId, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 365 * 86_400_000 })

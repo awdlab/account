@@ -42,6 +42,13 @@ export function cleanReturn(url: URL | string): string {
   return page.href.length > MAX_RETURN ? u.origin + '/' : page.href;
 }
 
+/**
+ * The `admin` claim of an access token payload: the account app sets it for its ADMIN_IDS when the session starts, and
+ * every app's session refresh updates it from the user metadata (so a change reaches open sessions within an hour).
+ */
+export const adminClaim = (accessTokenPayload: unknown): boolean =>
+  !!accessTokenPayload && typeof accessTokenPayload === 'object' && (accessTokenPayload as { admin?: unknown }).admin === true;
+
 /** The terms state from the current versions and an access token payload (`terms: {doc: version}`, set by the account app). */
 export function termsState(current: Record<string, number>, product: string, accessTokenPayload: unknown): TermsState {
   const raw = accessTokenPayload && typeof accessTokenPayload === 'object' ? (accessTokenPayload as { terms?: unknown }).terms : null;
@@ -146,6 +153,9 @@ export function account(opts: AccountOptions) {
   /** The app got a signed-in answer: the next 401 may redirect again. `fetch` calls it on every 2xx. */
   const signedIn = () => marker.del();
 
+  /** Whether the signed-in user is an awdlab admin (the token's `admin` claim). For the UI only: the server decides. */
+  const admin = async (): Promise<boolean> => adminClaim(await payload().catch(() => null));
+
   /** Ends the shared session (in every awdlab app). A 404 (local dev without SuperTokens) counts as done. */
   const signOut = async (): Promise<void> => {
     try {
@@ -184,7 +194,7 @@ export function account(opts: AccountOptions) {
 
   return {
     url: base, product, legal, links, terms, loginUrl, termsUrl, accountUrl,
-    ready, payload, signIn, retrySignIn, signedIn, signOut, fetch: apiFetch, checkTermsOnStart,
+    ready, payload, admin, signIn, retrySignIn, signedIn, signOut, fetch: apiFetch, checkTermsOnStart,
   };
 }
 
