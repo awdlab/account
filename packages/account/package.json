@@ -1,6 +1,6 @@
 {
   "name": "@awdlab/account",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The awdlab session for apps: sign-in, SuperTokens setup (browser, Express, Hono), legal links, the terms check and the account hooks.",
   "license": "MIT",
   "type": "module",

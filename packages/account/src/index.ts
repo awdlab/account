@@ -94,7 +94,12 @@ function store(key: string) {
 
 // Named exports and explicit files: the same in Node's ESM and in bundlers (the package has no exports map).
 const loadSuperTokens = () => Promise.all([import('supertokens-web-js/index.js'), import('supertokens-web-js/recipe/session/index.js')])
-  .then(([SuperTokens, Session]) => ({ SuperTokens, Session }));
+  // Node and esbuild in dev give the CJS exports as the namespace; Angular's prod bundle only as `{ default }`.
+  .then(([a, b]) => ({ SuperTokens: cjs(a), Session: cjs(b) }));
+const cjs = <T extends { init: unknown }>(m: T): T => {
+  const d = (m as { default?: T }).default;
+  return typeof d?.init === 'function' ? d : m;
+};
 
 export function account(opts: AccountOptions) {
   const { product, cacheMs = 5 * 60_000, fetch: fetchFn = (...a) => globalThis.fetch(...a) } = opts;

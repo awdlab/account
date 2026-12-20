@@ -116,6 +116,8 @@ export const missingDocs = (legal: Legal, docs: string[], accepted: Record<strin
  */
 export function legalRouter(legal: Legal, appUrl: string, handles: Handles): Router {
   const r = express.Router();
+  // On localhost SuperTokens' fetch interceptor (it ignores ports) adds its headers to an app's call, hence a preflight.
+  r.options('/api/legal', (_req, res) => void res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }).sendStatus(204));
   r.get('/api/legal', (_req, res) => {
     res.set('access-control-allow-origin', '*').json({
       impressum: legal.impressum ? `${appUrl}/impressum` : null,

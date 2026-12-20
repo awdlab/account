@@ -101,3 +101,19 @@ describe('adapters in dev mode', () => {
     expect(hook.onDeleteUser).toHaveBeenCalledWith('u2');
   });
 });
+
+describe('ready', () => {
+  it('works when the bundler gives the SDK as { default } only', async () => {
+    vi.resetModules();
+    const init = vi.fn();
+    vi.doMock('supertokens-web-js/index.js', () => ({ default: { init } }));
+    vi.doMock('supertokens-web-js/recipe/session/index.js', () => ({ default: { init: () => 'session' } }));
+    vi.stubGlobal('location', { href: 'https://r.x.y/', hostname: 'r.x.y', origin: 'https://r.x.y' });
+    const { account: fresh } = await import('./index.js');
+    const sdk = await fresh({ product: 'r', url: 'https://account.x.y' }).ready();
+    expect(init).toHaveBeenCalledWith(expect.objectContaining({ appInfo: expect.objectContaining({ appName: 'r' }) }));
+    expect(typeof sdk.Session.init).toBe('function');
+    vi.doUnmock('supertokens-web-js/index.js');
+    vi.doUnmock('supertokens-web-js/recipe/session/index.js');
+  });
+});
