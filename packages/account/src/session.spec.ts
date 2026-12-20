@@ -14,6 +14,8 @@ describe('accountOrigin', () => {
   it('is account.<parent domain>, or :4333 on localhost', () => {
     expect(accountOrigin('https://planner.awdlab.dev/app')).toBe('https://account.awdlab.dev');
     expect(accountOrigin('http://localhost:4200/')).toBe('http://localhost:4333');
+    expect(accountOrigin('https://awdlab.dev/home')).toBe('https://account.awdlab.dev');
+    expect(accountOrigin('https://awdtest.de/')).toBe('https://account.awdtest.de');
     expect(accountOrigin('http://127.0.0.1:4200/')).toBe('http://127.0.0.1:4333');
   });
 });

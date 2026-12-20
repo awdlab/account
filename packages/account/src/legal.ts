@@ -20,10 +20,14 @@ export interface Legal {
 /** Where the account app runs on localhost (its `compose.local.yml` container, or `pnpm start` in the account repo). */
 export const ACCOUNT_LOCAL_PORT = 4333;
 
-/** `planner.awdlab.dev` → `awdlab.dev`: the domain the shared session lives on; null on localhost or an IP. */
+/**
+ * `planner.awdlab.dev` → `awdlab.dev`, and `awdlab.dev` (the apex) → itself: the domain the shared session lives on.
+ * Null on localhost or an IP.
+ */
 export function parentDomain(host: string): string | null {
   const labels = host.split('.');
-  return labels.length >= 3 && !/^\d+$/.test(labels.at(-1)!) ? labels.slice(1).join('.') : null;
+  if (labels.length < 2 || /^\d+$/.test(labels.at(-1)!)) return null;
+  return labels.length >= 3 ? labels.slice(1).join('.') : host;
 }
 
 /** The account app next to `url`: `https://account.<parent domain>`, or `<protocol>//<host>:4333` on localhost. */
