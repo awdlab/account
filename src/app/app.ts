@@ -7,11 +7,12 @@ import { filter, map } from 'rxjs';
 import { getJson, superTokens } from './auth';
 import { Backdrop } from './backdrop';
 import { Logo } from './logo';
+import { MaintenanceBanner } from './maintenance-banner';
 import { Notice } from './notice';
 
 @Component({
   selector: 'app-root',
-  imports: [Backdrop, JigIcon, Logo, RouterLink, RouterOutlet],
+  imports: [Backdrop, JigIcon, Logo, MaintenanceBanner, RouterLink, RouterOutlet],
   styles: `
     :host { display: grid; place-items: center; align-content: center; gap: 1.5rem; min-height: 100dvh; padding: 1.5rem 1rem; box-sizing: border-box; }
     .incident {
@@ -38,6 +39,7 @@ import { Notice } from './notice';
   `,
   template: `
     <app-backdrop />
+    <app-maintenance-banner />
     <aside class="incident" role="note" aria-label="Incident notice">
       <strong>Incident, December 2026: awdlab accounts were lost</strong>
       <p>
