@@ -1,6 +1,91 @@
 import { timingSafeEqual } from 'node:crypto';
+import supertokens from 'supertokens-node';
+import Session from 'supertokens-node/recipe/session';
+import UserMetadata from 'supertokens-node/recipe/usermetadata';
+import { account, accountOrigin, type Account, type TermsState } from './index.js';
 
 export * from './index.js';
+
+/**
+ * Framework-neutral server parts. Use `@awdlab/account/express` or `@awdlab/account/hono`; this is what they share.
+ */
+
+export interface ServerOptions {
+  /** This app's id (`planner`), as in the browser. */
+  product: string;
+  /** The dev cookie holding the user id when there is no SuperTokens core (local dev, e2e). Default `<product>_dev_uid`. */
+  devCookie?: string;
+}
+
+/** What `initServer` decided from the environment. */
+export interface ServerSetup {
+  /** No SuperTokens core (local dev, e2e): users come from the unsigned dev cookie. Never in production. */
+  dev: boolean;
+  devCookie: string;
+  /** The account app (`ACCOUNT_URL`, or `account.<parent domain of APP_URL>`), for `/api/legal`. */
+  account: Account;
+}
+
+/**
+ * Reads the environment and initialises SuperTokens for the session the account app shares on `COOKIE_DOMAIN`:
+ * `SUPERTOKENS_CONNECTION_URI` (+ `SUPERTOKENS_API_KEY`), `APP_URL`, `COOKIE_DOMAIN`. Without a connection URI (only
+ * outside production) it does not initialise anything and the app runs in dev mode.
+ */
+export function initServer(env: NodeJS.ProcessEnv, opts: ServerOptions, framework: 'express' | 'custom'): ServerSetup {
+  const prod = env['NODE_ENV'] === 'production';
+  const appUrl = env['APP_URL'] ?? 'http://localhost:4000';
+  const devCookie = opts.devCookie ?? `${opts.product}_dev_uid`;
+  const acc = account({ product: opts.product, url: env['ACCOUNT_URL'] || accountOrigin(appUrl) });
+  const uri = env['SUPERTOKENS_CONNECTION_URI'];
+  if (!uri) {
+    if (prod) throw new Error('SUPERTOKENS_CONNECTION_URI is required in production');
+    return { dev: true, devCookie, account: acc };
+  }
+  if (!env['APP_URL'] && prod) throw new Error('APP_URL is required in production');
+  const cookieDomain = env['COOKIE_DOMAIN'] || undefined;
+  // Host-only cookies would split the session the account app shares on COOKIE_DOMAIN (duplicate cookies, refresh-token
+  // theft detection signing users out).
+  if (!cookieDomain && prod) throw new Error('COOKIE_DOMAIN is required in production');
+  supertokens.init({
+    framework,
+    appInfo: { appName: opts.product, apiDomain: appUrl, websiteDomain: appUrl, apiBasePath: '/api/auth', websiteBasePath: '/auth' },
+    supertokens: { connectionURI: uri, apiKey: env['SUPERTOKENS_API_KEY'] },
+    // ponytail: olderCookieDomain '' clears host-only cookies from before the shared domain; drop it after 2027-04-01.
+    recipeList: [Session.init({ cookieDomain, olderCookieDomain: cookieDomain ? '' : undefined }), UserMetadata.init()],
+  });
+  return { dev: false, devCookie, account: acc };
+}
+
+/** The same rule as the account app's handles. */
+export const HANDLE_RE = /^[a-z0-9_]{3,20}$/;
+
+/** The user's awdlab handle (owned by the account app, in SuperTokens user metadata); null if none yet or unknown. */
+export async function handleOf(userId: string): Promise<string | null> {
+  const h = (await UserMetadata.getUserMetadata(userId)).metadata['handle'];
+  return typeof h === 'string' && HANDLE_RE.test(h) ? h : null;
+}
+
+/** The user id from the dev cookie's value; anything odd reads as signed out. Dev mode only: anyone can forge it. */
+export const devUserId = (value: string | undefined): string | null => (value && /^[\w.-]{1,64}$/.test(value) ? value : null);
+
+/** A signed-in user: their id and, with a real session, the access token payload (null in dev mode). */
+export interface SessionInfo {
+  userId: string;
+  payload: Record<string, unknown> | null;
+}
+
+/** The terms gate's answer for a request (`requireTerms` in the adapters). */
+export type TermsGate = { block: false; outdated: string[] } | { block: true; body: { error: 'terms'; termsRequired: string[] } };
+
+/**
+ * Block (403) only terms the user never accepted; outdated ones pass with an `x-terms-outdated` header, so a request in
+ * the middle of the user's work never fails over new terms. No session or dev mode (no payload): pass.
+ */
+export async function termsGate(acc: Account, session: SessionInfo | null): Promise<TermsGate> {
+  if (!session?.payload) return { block: false, outdated: [] };
+  const { missing, outdated }: TermsState = await acc.terms(session.payload);
+  return missing.length ? { block: true, body: { error: 'terms', termsRequired: missing } } : { block: false, outdated };
+}
 
 /** What the app does when the account app tells it about a user. Both must be safe to repeat. */
 export interface AccountHooks {

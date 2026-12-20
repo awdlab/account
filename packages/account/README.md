@@ -1,77 +1,105 @@
 # @awdlab/account
 
-What an awdlab app needs from the [awdlab account app](https://github.com/awdlab/account): sign-in links, the
-operator's legal links (Impressum, privacy notice, terms), the terms check and the account hooks (deletion, data
-export). No dependencies.
+Everything an awdlab app needs from the [awdlab account app](https://github.com/awdlab/account): the shared SuperTokens
+session (browser, Express, Hono), sign-in and sign-out, the operator's legal links (Impressum, privacy notice, terms),
+the terms check and the account hooks (deletion, data export).
 
 ```
-pnpm add @awdlab/account
+pnpm add @awdlab/account supertokens-web-js supertokens-node   # + hono for a Hono server
 ```
 
-The account instance decides everything: an app only knows its URL and its own id. On a self-hosted instance without
-legal texts there are no links and nothing to accept.
-
-```ts
-import { account } from '@awdlab/account';
-
-export const acc = account({ url: 'https://account.awdlab.dev', product: 'recipes' });
-```
+The account app is `account.<parent domain>` of the app (`account.awdlab.dev` for `planner.awdlab.dev`), and
+`http://localhost:4333` on localhost. The account instance decides the legal texts: on a self-hosted instance without
+them there are no links and nothing to accept.
 
 ## Browser
 
 ```ts
-// once, at app start (before routing), with the SuperTokens session's payload:
-const payload = await Session.getAccessTokenPayloadSecurely().catch(() => null);
-if (payload && (await acc.checkTermsOnStart(payload))) return; // on its way to the terms page
+import { account } from '@awdlab/account';
 
-// sign-in, footer
-location.assign(acc.loginUrl(location.href));
-const links = await acc.links(); // [{ label: 'Impressum' | 'Privacy' | 'Terms', href }], only what is set up
+export const acc = account({ product: 'planner' });
+
+// app start, before routing: SuperTokens' refresh interceptor, then the terms (only here, never mid-session)
+await acc.ready();
+if (await acc.checkTermsOnStart()) return; // on its way to the terms page
+
+// API calls: cookies, token refresh, a 401 → sign-in (once; a second 401 within a minute → 'failed')
+const res = await acc.fetch('/api/me');
+const res2 = await acc.fetch('/api/x', { method: 'POST' }, () => (busy ? banner() : acc.signIn()));
+
+acc.signIn();        // → 'redirected' | 'failed'; on 'failed' show "sign-in failed" + a button for acc.retrySignIn()
+await acc.signOut(); // signs out of every awdlab app
+acc.loginUrl();      // links: sign-in, terms, account page (all come back to the current page, or the one given)
+acc.accountUrl();
+await acc.links();   // footer: [{ label: 'Impressum' | 'Privacy' | 'Terms', href }], only what is set up
+await acc.payload(); // the access token payload, null when signed out
 ```
 
-`checkTermsOnStart` redirects only at start, never later: a redirect in the middle of something loses the user's work.
+`acc.fetch` is plain `fetch` plus the above; wrap it into the app's own typed client.
 
 ## Server
 
-`acc.terms(payload)` → `{ missing, outdated }`. Block only what was never accepted; outdated terms still let requests
-through (the old version binds the user until they accept the new one at the next start).
+Environment: `SUPERTOKENS_CONNECTION_URI` (+ `SUPERTOKENS_API_KEY`), `APP_URL`, `COOKIE_DOMAIN` (all three required in
+production), optional `ACCOUNT_URL` (default `account.<parent domain of APP_URL>`). Without a connection URI (never in
+production) the app runs in dev mode: no SuperTokens, the user id comes from the cookie `<product>_dev_uid` (`devLogin`
+sets it; `devCookie` option to rename).
+
+### Express
 
 ```ts
-// Express (Hono: the same with c.json / c.header)
-const { missing, outdated } = await acc.terms(session.getAccessTokenPayload());
-if (missing.length) return res.status(403).json({ error: 'terms', termsRequired: missing });
-if (outdated.length) res.set('x-terms-outdated', outdated.join(','));
+import { expressAuth } from '@awdlab/account/express';
+
+const auth = expressAuth(process.env, { product: 'planner' });
+
+app.use(auth.middleware);                // SuperTokens' /api/auth routes
+app.post('/api/account/:event', express.json(), auth.hooks({
+  secret: process.env.GRANT_SECRET!,     // the app's secret in the account app's GRANT_APPS
+  onDeleteUser: async userId => { /* delete everything; throw if that failed */ },
+  onExportUser: async userId => ({ /* everything stored for the user */ }),
+}));
+app.use('/api', auth.requireTerms);      // 403 { error: 'terms', termsRequired } / x-terms-outdated
+app.get('/api/me', async (req, res) => {
+  const s = await auth.session(req, res); // { userId, payload } | null
+});
+app.use(auth.errorHandler);              // session errors → 401 (the browser SDK refreshes and retries)
 ```
 
-`/api/legal` is cached (5 minutes) and fails open: if the account app is down, nothing is blocked.
+### Hono
+
+```ts
+import { honoAuth } from '@awdlab/account/hono';
+
+const auth = honoAuth(process.env, { product: 'recipes' });
+
+app.use('/api/auth/*', auth.routes);
+app.post('/api/account/:event', auth.hooks({ secret, onDeleteUser, onExportUser }));
+app.use('/api/*', auth.requireTerms);
+app.get('/api/me', async c => {
+  const s = await auth.session(c); // { userId, payload } | null | a 401 Response to return as is
+  if (s instanceof Response) return s;
+});
+```
+
+Also there: `auth.handleOf(userId)` (the user's awdlab handle), `auth.userId(...)`, `auth.account` (legal links and
+terms on the server). Framework-neutral pieces (`initServer`, `termsGate`, `handleAccountHook`) are in
+`@awdlab/account/server`.
+
+## Terms
+
+The account app puts the accepted versions into the access token (`terms: { account: 2, recipes: 1 }`). Terms never
+accepted block the API (403); an older accepted version lets requests through (the old version binds the user until
+they accept the new one), and `checkTermsOnStart` sends them to accept at the next app start. Never redirect
+mid-session: it would lose the user's work.
 
 ## Account hooks
 
-The account app calls `<hooks>/user-deleted` and `<hooks>/user-export` when a user deletes their account or downloads
-their data. `hooks` is the app's entry in the account app's `GRANT_APPS` (e.g. `https://recipes.awdlab.dev/api/account`);
-the secret is the same one the app redeems grants with.
+The account app calls `<hooks>/user-deleted` and `<hooks>/user-export` (`POST`, `Authorization: Bearer <secret>`,
+`{ userId }`), with `hooks` from the app's entry in its `GRANT_APPS`, e.g.
+`"hooks": "https://planner.awdlab.dev/api/account"`. A user is only deleted from the account app once every app
+confirmed. Both handlers must be safe to repeat.
 
-```ts
-import { handleAccountHook } from '@awdlab/account/server';
+## Publishing
 
-const hooks = {
-  secret: process.env.GRANT_SECRET!,
-  onDeleteUser: async userId => db.deleteUser(userId), // everything; safe to repeat; throw if it failed
-  onExportUser: async userId => db.exportUser(userId), // a JSON object
-};
-
-// Express
-app.post('/api/account/:event', express.json(), async (req, res) => {
-  const r = await handleAccountHook({ event: req.params.event, authorization: req.headers.authorization, body: req.body }, hooks);
-  res.status(r.status).json(r.body);
-});
-
-// Hono
-app.post('/api/account/:event', async c => {
-  const r = await handleAccountHook({ event: c.req.param('event'), authorization: c.req.header('authorization'), body: await c.req.json().catch(() => null) }, hooks);
-  return c.json(r.body, r.status as 200);
-});
-```
-
-Keep these routes out of session middleware and CSRF checks: the caller is the account server, authenticated by the
-secret.
+Every push to the account repo's `main` that changes `packages/account` publishes it (`.github/workflows/publish-lib.yml`):
+the version in `package.json` if npm doesn't have it yet (bump it for a minor/major, or a prerelease → dist-tag `next`),
+otherwise the next patch.

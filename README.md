@@ -70,17 +70,12 @@ Users delete their account and download their data on the account page; admins d
 
 ## What an app needs
 
-Backend: SuperTokens `Session.init({ cookieDomain: '.awdlab.dev' })` (no ThirdParty recipe), same connection URI and
-`apiBasePath: '/api/auth'` so token refresh works locally. Switching from host-only cookies? Also
-`olderCookieDomain: ''` until the refresh token lifetime has passed.
+Use [`@awdlab/account`](packages/account) (npm): the shared SuperTokens session in the browser and on the server
+(Express, Hono), sign-in and sign-out, legal links, the terms check and the account hooks. Signing out in any app signs
+out of all of them.
 
-Frontend: `Session.init({ tokenTransferMethod: 'cookie', sessionTokenFrontendDomain: '.awdlab.dev' })`.
-
-Signing out in any app signs out of all of them.
-
-Legal links, the terms check and the account hooks: [`@awdlab/account`](packages/account) (npm). It lives in
-`packages/account`, outside the pnpm workspace (no dependencies; `pnpm lib:build`, tests run with `pnpm test`), and is
-published by `.github/workflows/publish-lib.yml` on every push to `main` that changes it.
+The package lives in `packages/account`, outside the pnpm workspace (`pnpm lib:build`; its tests run with `pnpm test`),
+and `.github/workflows/publish-lib.yml` publishes it on every push to `main` that changes it.
 
 ## Dev
 

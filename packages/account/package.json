@@ -1,15 +1,53 @@
 {
   "name": "@awdlab/account",
-  "version": "0.1.0",
-  "description": "What an awdlab app needs from the awdlab account app: sign-in links, legal links, the terms check and the account hooks.",
+  "version": "0.2.0",
+  "description": "The awdlab session for apps: sign-in, SuperTokens setup (browser, Express, Hono), legal links, the terms check and the account hooks.",
   "license": "MIT",
   "type": "module",
-  "repository": { "type": "git", "url": "git+https://github.com/awdlab/account.git", "directory": "packages/account" },
-  "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./server": { "types": "./dist/server.d.ts", "default": "./dist/server.js" }
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/awdlab/account.git",
+    "directory": "packages/account"
   },
-  "files": ["dist"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./express": {
+      "types": "./dist/express.d.ts",
+      "default": "./dist/express.js"
+    },
+    "./hono": {
+      "types": "./dist/hono.d.ts",
+      "default": "./dist/hono.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "sideEffects": false,
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "supertokens-node": "^21.1.2",
+    "supertokens-web-js": "^0.14.0",
+    "hono": ">=4"
+  },
+  "peerDependenciesMeta": {
+    "supertokens-node": {
+      "optional": true
+    },
+    "supertokens-web-js": {
+      "optional": true
+    },
+    "hono": {
+      "optional": true
+    }
+  }
 }
