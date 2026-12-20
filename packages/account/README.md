@@ -12,6 +12,17 @@ The account app is `account.<parent domain>` of the app (`account.awdlab.dev` fo
 `http://localhost:4333` on localhost. The account instance decides the legal texts: on a self-hosted instance without
 them there are no links and nothing to accept.
 
+## Legal links only (static sites, no sign-in)
+
+```ts
+import { legalClient } from '@awdlab/account/legal'; // no SuperTokens needed
+
+const links = await legalClient().links(); // [{ label: 'Impressum' | 'Privacy' | 'Terms', href }], only what is set up
+```
+
+The links come from the account instance (`/api/legal`), never from a URL rule: a self-hosted instance shows its
+operator's pages, or none. Don't build these URLs by hand.
+
 ## Browser
 
 ```ts

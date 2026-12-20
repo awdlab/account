@@ -5,13 +5,9 @@
  * `@awdlab/account/hono` and, framework-neutral, `@awdlab/account/server`.
  */
 
-/** `GET <account>/api/legal`: what the account instance's operator set up. Links are null when not set up. */
-export interface Legal {
-  impressum: string | null;
-  privacy: string | null;
-  /** doc → current version (`account` for everyone, `<app id>` for users of that app). */
-  terms: Record<string, number>;
-}
+import { accountOrigin, legalClient, parentDomain } from './legal.js';
+
+export * from './legal.js';
 
 /** The user's terms state for this app. */
 export interface TermsState {
@@ -29,22 +25,6 @@ export interface AccountOptions {
   /** How long `/api/legal` is cached. Default 5 minutes. */
   cacheMs?: number;
   fetch?: typeof fetch;
-}
-
-/** Where the account app runs on localhost (its `compose.local.yml` container, or `pnpm start` in the account repo). */
-export const ACCOUNT_LOCAL_PORT = 4333;
-
-/** `planner.awdlab.dev` → `awdlab.dev`: the domain the shared session lives on; null on localhost or an IP. */
-export function parentDomain(host: string): string | null {
-  const labels = host.split('.');
-  return labels.length >= 3 && !/^\d+$/.test(labels.at(-1)!) ? labels.slice(1).join('.') : null;
-}
-
-/** The account app next to `url`: `https://account.<parent domain>`, or `<protocol>//<host>:4333` on localhost. */
-export function accountOrigin(url: URL | string): string {
-  const u = new URL(url);
-  const parent = parentDomain(u.hostname);
-  return parent ? `https://account.${parent}` : `${u.protocol}//${u.hostname}:${ACCOUNT_LOCAL_PORT}`;
 }
 
 /** A return URL longer than this is not worth carrying: the origin is used instead. */
@@ -77,8 +57,6 @@ export function termsState(current: Record<string, number>, product: string, acc
 /** What `signIn` did: left for the account app, or not, because the last redirect (under a minute ago) did not help. */
 export type SignIn = 'redirected' | 'failed';
 
-const NONE: Legal = { impressum: null, privacy: null, terms: {} };
-const RETRY_MS = 30_000;
 /** A 401 this soon after a sign-in redirect means the account app sent the user back and the app still has no session. */
 export const SIGNIN_WINDOW_MS = 60_000;
 
@@ -104,23 +82,7 @@ const cjs = <T extends { init: unknown }>(m: T): T => {
 export function account(opts: AccountOptions) {
   const { product, cacheMs = 5 * 60_000, fetch: fetchFn = (...a) => globalThis.fetch(...a) } = opts;
   const base = (opts.url ?? accountOrigin(location.href)).replace(/\/+$/, '');
-  let cached: { legal: Legal; until: number } | undefined;
-  let pending: Promise<Legal> | undefined;
-
-  /**
-   * The operator's legal links and current terms versions, cached. Fails open: while the account app can't be reached,
-   * the last answer (or nothing: no links, no terms) is used, so an account outage never locks users out of an app.
-   */
-  const legal = (): Promise<Legal> => {
-    if (cached && cached.until > Date.now()) return Promise.resolve(cached.legal);
-    return (pending ??= fetchFn(`${base}/api/legal`)
-      .then(r => (r.ok ? (r.json() as Promise<Legal>) : Promise.reject(new Error(`account /api/legal: ${r.status}`))))
-      .then(
-        l => (cached = { legal: { impressum: l.impressum ?? null, privacy: l.privacy ?? null, terms: l.terms ?? {} }, until: Date.now() + cacheMs }).legal,
-        () => (cached = { legal: cached?.legal ?? NONE, until: Date.now() + RETRY_MS }).legal,
-      )
-      .finally(() => (pending = undefined)));
-  };
+  const { legal, links } = legalClient({ url: base, cacheMs, fetch: fetchFn });
 
   const here = () => location.href;
   const withReturn = (path: string, page: URL | string) => `${base}${path}?${new URLSearchParams({ return: cleanReturn(page), product })}`;
@@ -134,16 +96,6 @@ export function account(opts: AccountOptions) {
   /** The user's terms state for this app, from their session's access token payload. */
   const terms = async (accessTokenPayload: unknown): Promise<TermsState> =>
     termsState((await legal()).terms, product, accessTokenPayload);
-
-  /** The footer links (only those the operator set up; none on a home server). */
-  const links = async (): Promise<{ label: 'Impressum' | 'Privacy' | 'Terms'; href: string }[]> => {
-    const l = await legal();
-    return [
-      ...(l.impressum ? [{ label: 'Impressum' as const, href: l.impressum }] : []),
-      ...(l.privacy ? [{ label: 'Privacy' as const, href: l.privacy }] : []),
-      ...(Object.hasOwn(l.terms, 'account') ? [{ label: 'Terms' as const, href: `${base}/terms/account` }] : []),
-    ];
-  };
 
   // --- the session (browser only) ---
 

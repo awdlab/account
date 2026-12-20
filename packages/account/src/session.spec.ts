@@ -117,3 +117,11 @@ describe('ready', () => {
     vi.doUnmock('supertokens-web-js/recipe/session/index.js');
   });
 });
+
+describe('legalClient', () => {
+  it('needs no SuperTokens and lists only what the instance set up', async () => {
+    const { legalClient } = await import('./legal.js');
+    const fetch = (async () => new Response(JSON.stringify({ impressum: 'https://a.x.y/impressum', privacy: null, terms: {} }))) as typeof globalThis.fetch;
+    expect(await legalClient({ url: 'https://a.x.y', fetch }).links()).toEqual([{ label: 'Impressum', href: 'https://a.x.y/impressum' }]);
+  });
+});
