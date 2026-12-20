@@ -68,6 +68,19 @@ An entry in `GRANT_APPS` may have `hooks`, the base URL of the app's account hoo
 
 Users delete their account and download their data on the account page; admins do both per user on `/admin`.
 
+## Maintenance notices
+
+The ops app (`ops.<domain>`) announces maintenance; `maintenance(product)` asks its public `/api/status` and returns
+the current notice for this app, else the next announced one, or null. Show `message` as a banner while `active` (an
+overlay when `block`), and the time from `from` when it has not started yet. Without an ops app (self-hosting, local
+dev) it is always null and never fails, so there is nothing to set up.
+
+```ts
+import { maintenance } from '@awdlab/account';
+
+const notice = await maintenance('planner'); // { message, from, until, block, active } | null
+```
+
 ## What an app needs
 
 Use [`@awdlab/account`](packages/account) (npm): the shared SuperTokens session in the browser and on the server

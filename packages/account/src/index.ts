@@ -8,6 +8,7 @@
 import { accountOrigin, legalClient, parentDomain } from './legal.js';
 
 export * from './legal.js';
+export * from './maintenance.js';
 
 /** The user's terms state for this app. */
 export interface TermsState {

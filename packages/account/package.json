@@ -1,6 +1,6 @@
 {
   "name": "@awdlab/account",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The awdlab session for apps: sign-in, SuperTokens setup (browser, Express, Hono), legal links, the terms check and the account hooks.",
   "license": "MIT",
   "type": "module",
@@ -17,6 +17,10 @@
     "./legal": {
       "types": "./dist/legal.d.ts",
       "default": "./dist/legal.js"
+    },
+    "./maintenance": {
+      "types": "./dist/maintenance.d.ts",
+      "default": "./dist/maintenance.js"
     },
     "./server": {
       "types": "./dist/server.d.ts",
