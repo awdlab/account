@@ -5,6 +5,7 @@ import { errorHandler, middleware } from 'supertokens-node/framework/express';
 import Session from 'supertokens-node/recipe/session';
 import ThirdParty from 'supertokens-node/recipe/thirdparty';
 import UserMetadata from 'supertokens-node/recipe/usermetadata';
+import type { Deletions } from './deletions';
 import { callApps, GrantApp } from './grants';
 import { ClaimResult, Handles } from './handles';
 
@@ -14,7 +15,7 @@ const PROVIDERS = ['google', 'discord', 'github'] as const;
  * The one place users sign in: the OAuth providers' only redirect URI is `<APP_URL>/auth/callback`. The session cookie
  * goes on COOKIE_DOMAIN (e.g. `.awdlab.dev`), so every app there that shares the SuperTokens core sees it.
  */
-export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: GrantApp[] = []): Router {
+export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: GrantApp[] = [], deletions?: Deletions): Router {
   const uri = env['SUPERTOKENS_CONNECTION_URI'], appUrl = env['APP_URL'];
   if (!uri || !appUrl) throw new Error('SUPERTOKENS_CONNECTION_URI and APP_URL are required');
   if (env['NODE_ENV'] === 'production' && !env['COOKIE_DOMAIN']) throw new Error('COOKIE_DOMAIN is required in production');
@@ -93,12 +94,14 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
    * Deletes the user everywhere: every app with hooks deletes its data first; only when all of them did is the user
    * removed from the core (sign-in, sessions, metadata) and from here. Apps must treat a repeat as success, so a retry
    * after a failure is safe. ponytail: retried by hand (the user or the admin tries again), no queue.
+   * Each deletion goes in the deletions log (only the id and the time), so it can be repeated after a backup restore.
    */
-  const deleteAccount = async (id: string): Promise<string[]> => {
+  const deleteAccount = async (id: string, log = true): Promise<string[]> => {
     const failed = (await callApps(apps, 'user-deleted', id)).filter(a => !a.ok).map(a => a.id);
     if (failed.length) return failed;
     if (await supertokens.getUser(id)) await supertokens.deleteUser(id);
     await handles.forget(id);
+    if (log) await deletions?.add(id).catch(e => console.error('logging the deletion failed', e));
     return [];
   };
   /** Everything about the user, here and in every app with hooks, as one JSON file (GDPR Art. 15 / 20). */
@@ -236,6 +239,18 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
     const session = await Session.getSession(req, res);
     if (id === session.getUserId()) return void res.status(400).json({ error: 'self' });
     const failed = await deleteAccount(id);
+    if (failed.length) return void res.status(502).json({ error: 'apps', apps: failed });
+    res.json({});
+  });
+  /** Deletions of the last 90 days, newest first; `since` (ms or ISO) narrows them, e.g. to after a restored backup. */
+  r.get('/api/admin/deletions', async (req: Request, res: Response) => {
+    const raw = String(req.query['since'] ?? '0');
+    const since = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+    res.json(deletions ? await deletions.since(Number.isFinite(since) ? since : 0) : []);
+  });
+  /** Deletes a logged user again: every app's hook and the core, as the first time (a restore brought them back). */
+  r.post('/api/admin/deletions/:id/redelete', async (req: Request, res: Response) => {
+    const failed = await deleteAccount(String(req.params['id']), false);
     if (failed.length) return void res.status(502).json({ error: 'apps', apps: failed });
     res.json({});
   });

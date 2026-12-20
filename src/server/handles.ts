@@ -106,6 +106,8 @@ export async function openHandles(path: string) {
     async forget(userId: string): Promise<void> {
       for (const t of ['handles', 'logins', 'requests', 'terms']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
     },
+    /** A consistent copy of the db at `dest` while it stays in use (the backup signal, see server.ts). */
+    backup: async (dest: string) => void (await db.exec(`VACUUM INTO '${dest.replaceAll("'", "''")}'`)),
     close: () => db.close(),
   };
 }

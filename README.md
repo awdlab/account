@@ -81,6 +81,16 @@ import { maintenance } from '@awdlab/account';
 const notice = await maintenance('planner'); // { message, from, until, block, active } | null
 ```
 
+## Deletions log and backups
+
+Every account deletion appends `{userId, at}` to `deletions.jsonl` next to the db (nothing else about the person);
+entries older than 90 days, as long as backups are kept, are dropped daily. A restored backup brings back users who
+deleted their account after it was taken: `/admin` lists the deletions (`?since=<ISO or ms>`, which the ops app links
+to after a restore) with "Re-delete", which runs every app's `user-deleted` hook and the core deletion again.
+
+`docker kill -s USR2 <container>` writes a consistent copy of the db to `backup.db` next to it, while the app keeps
+running: the ops app's backups use it.
+
 ## What an app needs
 
 Use [`@awdlab/account`](packages/account) (npm): the shared SuperTokens session in the browser and on the server

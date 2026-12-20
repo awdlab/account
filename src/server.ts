@@ -1,10 +1,12 @@
 import { AngularNodeAppEngine, createNodeRequestHandler, isMainModule, writeResponseToNodeResponse } from '@angular/ssr/node';
 import express, { Router } from 'express';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { rename } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { adminIds, adoptMetadataHandles, authRouter, syncAdmins } from './server/auth';
 import { connectRouter } from './server/connect';
 import { GrantStore, grantAppsFromEnv } from './server/grants';
+import { openDeletions } from './server/deletions';
 import { openHandles } from './server/handles';
 import { legalRouter, loadLegal } from './server/legal';
 
@@ -18,10 +20,22 @@ app.set('trust proxy', Number(process.env['TRUST_PROXY'] ?? 0));
 
 // Built on first use, so `ng build` (route extraction) never needs SuperTokens or the db.
 async function createApi(env: NodeJS.ProcessEnv): Promise<Router> {
-  const handles = await openHandles(env['DB_PATH'] || './data/account.db');
+  const dbPath = env['DB_PATH'] || './data/account.db';
+  const handles = await openHandles(dbPath);
+  // The db file is locked by this process, so backups run in here: `docker kill -s USR2 <container>` (the ops app)
+  // writes `backup.db` next to the db, atomically via a temp file.
+  process.on('SIGUSR2', () => {
+    const dest = join(dirname(dbPath), 'backup.db');
+    handles.backup(dest + '.tmp').then(() => rename(dest + '.tmp', dest)).catch(e => console.error('backup failed', e));
+  });
+  // Next to the db, but not in it: a restored backup must not take the log of later deletions back with it.
+  const deletions = openDeletions(join(dirname(dbPath), 'deletions.jsonl'));
+  const prune = () => deletions.prune().catch(e => console.error('pruning the deletions log failed', e));
+  void prune();
+  setInterval(prune, 86_400_000).unref();
   const apps = grantAppsFromEnv(env), legal = await loadLegal(env['LEGAL_DIR']);
   const router = Router();
-  router.use(authRouter(env, handles, apps));
+  router.use(authRouter(env, handles, apps, deletions));
   router.use(connectRouter(env, { store: new GrantStore(), apps }));
   router.use(legalRouter(legal, env['APP_URL']!, handles));
   syncAdmins(adminIds(env)).then(n => n && console.log(`synced the admin flag of ${n} user(s)`), e => console.error('syncing admins failed', e));

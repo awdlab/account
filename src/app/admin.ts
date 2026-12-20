@@ -145,6 +145,34 @@ const ERRORS: Record<string, string> = {
             </table>
           </div>
         </section>
+
+        <section aria-labelledby="deletions-title" id="deletions">
+          <h2 id="deletions-title">Deletions</h2>
+          <p class="muted">
+            Accounts deleted in the last 90 days, by user id only. After a backup is restored, those deleted since that backup
+            are back in the restored data: re-delete them (every app's hooks run again).
+            @if (since()) { Showing deletions since {{ day(since()) }}. <a routerLink="/admin" fragment="deletions" (click)="since.set(0)">Show all</a> }
+          </p>
+          @if (deletions().length) {
+            <p><button jigButton type="button" [disabled]="busy()" (click)="redeleteAll()">Re-delete all {{ deletions().length }} shown</button></p>
+          }
+          <div class="table">
+            <table>
+              <thead><tr><th>User id</th><th>Deleted</th><th></th></tr></thead>
+              <tbody>
+                @for (d of deletions(); track d.userId + d.at) {
+                  <tr>
+                    <td><code>{{ d.userId }}</code></td>
+                    <td>{{ day(d.at) }}</td>
+                    <td><button jigButton kind="link" type="button" [disabled]="busy()" (click)="redelete(d.userId)">Re-delete</button></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="3" class="muted">No deletions{{ since() ? ' since then' : '' }}.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
       }
     }
   `,
@@ -170,8 +198,42 @@ export class Admin {
       (!q || [a.id, a.handle ?? '', ...a.emails].some(v => v.toLowerCase().includes(q))));
   });
 
+  protected readonly deletions = signal<{ userId: string; at: number }[]>([]);
+  /** From the ops app's link after a restore: `?since=<ISO or ms>`. */
+  protected readonly since = signal(0);
+
   constructor() {
-    afterNextRender(() => this.load());
+    afterNextRender(() => {
+      const raw = new URLSearchParams(location.search).get('since') ?? '';
+      const t = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+      this.since.set(Number.isFinite(t) ? t : 0);
+      void this.load();
+    });
+  }
+
+  private async loadDeletions() {
+    const res = await fetch(`/api/admin/deletions?since=${this.since()}`, { credentials: 'include' });
+    if (res.ok) this.deletions.set(await res.json());
+  }
+
+  protected async redelete(userId: string) {
+    this.busy.set(true);
+    const code = await sendJson('POST', `/api/admin/deletions/${encodeURIComponent(userId)}/redelete`).catch(() => 'network');
+    this.busy.set(false);
+    this.error.set(code ? `Re-deleting ${userId} didn't work: ${code}` : '');
+    await this.load();
+  }
+
+  /** One after another; lists the ones that failed. */
+  protected async redeleteAll() {
+    if (!confirm(`Re-delete all ${this.deletions().length} shown accounts in every app?`)) return;
+    this.busy.set(true);
+    const failed: string[] = [];
+    for (const d of this.deletions())
+      if (await sendJson('POST', `/api/admin/deletions/${encodeURIComponent(d.userId)}/redelete`).catch(() => 'network')) failed.push(d.userId);
+    this.busy.set(false);
+    this.error.set(failed.length ? `Re-deleting failed for: ${failed.join(', ')}` : '');
+    await this.load();
   }
 
   private async load() {
@@ -182,7 +244,9 @@ export class Admin {
     const accounts = await fetch('/api/admin/accounts', { credentials: 'include' });
     if (accounts.ok) this.accounts.set(await accounts.json());
     else this.error.set("Couldn't load the accounts.");
+    await this.loadDeletions();
     this.state.set('list');
+    if (location.hash === '#deletions') setTimeout(() => document.getElementById('deletions')?.scrollIntoView());
   }
 
   protected edit(a: Account) {

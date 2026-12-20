@@ -54,3 +54,19 @@ describe('handles', () => {
     expect(await h.ownerOf('anna')).toBeNull();
   });
 });
+
+describe('handles backup', () => {
+  it("writes a consistent copy of the db, while in use", async () => {
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'acc-'));
+    const h = await openHandles(join(dir, 'account.db'));
+    await h.claim('a', 'anna_1');
+    await h.backup(join(dir, 'backup.db'));
+    const copy = await openHandles(join(dir, 'backup.db'));
+    expect(await copy.get('a')).toBe('anna_1');
+    await copy.close();
+    await h.close();
+  });
+});
