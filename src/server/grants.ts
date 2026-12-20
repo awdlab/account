@@ -17,18 +17,42 @@ export const GRANT_KINDS: Record<GrantKindId, { provider: 'google'; scopes: stri
 
 export const isGrantKind = (k: unknown): k is GrantKindId => typeof k === 'string' && Object.hasOwn(GRANT_KINDS, k);
 
-/** An app that may ask for grants: its origins (where `return` may point) and the secret it redeems with. */
-export interface GrantApp { id: string; origins: string[]; secret: string }
+/**
+ * An awdlab app: its origins (where `return` may point), the secret it redeems grants and receives hooks with, and
+ * optionally `hooks`, the base URL of its account hooks (`<hooks>/user-deleted`, `<hooks>/user-export`).
+ */
+export interface GrantApp { id: string; origins: string[]; secret: string; hooks?: string }
 
-/** `GRANT_APPS` = JSON `[{id, origins, secret}]`; absent = none. Malformed throws (at startup). */
+/** `GRANT_APPS` = JSON `[{id, origins, secret, hooks?}]`; absent = none. Malformed throws (at startup). */
 export function grantAppsFromEnv(env: NodeJS.ProcessEnv): GrantApp[] {
   const raw = env['GRANT_APPS'];
   if (!raw) return [];
   const list: unknown = JSON.parse(raw);
   const ok = (a: any): a is GrantApp => a && typeof a.id === 'string' && typeof a.secret === 'string' && a.secret.length >= 16
-    && Array.isArray(a.origins) && a.origins.every((o: unknown) => typeof o === 'string');
-  if (!Array.isArray(list) || !list.every(ok)) throw new Error('GRANT_APPS must be a JSON array of {id, origins, secret (16+ chars)}');
+    && Array.isArray(a.origins) && a.origins.every((o: unknown) => typeof o === 'string')
+    && (a.hooks === undefined || (typeof a.hooks === 'string' && URL.canParse(a.hooks)));
+  if (!Array.isArray(list) || !list.every(ok)) throw new Error('GRANT_APPS must be a JSON array of {id, origins, secret (16+ chars), hooks? (URL)}');
   return list;
+}
+
+/**
+ * POSTs `{userId}` to `<hooks>/<event>` of every app with hooks, with its secret as Bearer token. Each app's JSON answer,
+ * or `ok: false` when it failed, timed out or answered non-2xx.
+ */
+export async function callApps(apps: GrantApp[], event: 'user-deleted' | 'user-export', userId: string, fetchFn: typeof fetch = fetch) {
+  return Promise.all(apps.filter(a => a.hooks).map(async a => {
+    try {
+      const res = await fetchFn(`${a.hooks!.replace(/\/$/, '')}/${event}`, {
+        method: 'POST', headers: { authorization: `Bearer ${a.secret}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ userId }), signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      return { id: a.id, ok: true as const, body: (await res.json().catch(() => ({}))) as unknown };
+    } catch (e) {
+      console.error(`app ${a.id}: ${event} failed`, (e as Error).message);
+      return { id: a.id, ok: false as const };
+    }
+  }));
 }
 
 /** The app allowed for `kind` whose origins contain the return URL's origin, else null. */

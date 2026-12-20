@@ -20,6 +20,9 @@ export async function openHandles(path: string) {
     details TEXT NOT NULL, createdAt INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open')`);
   // When each user last signed in (a new session here). Unknown for anyone who hasn't since this table came in.
   await db.exec('CREATE TABLE IF NOT EXISTS logins (userId TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+  // Every acceptance of a terms version (legal.ts), never overwritten: proof of what someone agreed to, and when.
+  await db.exec(`CREATE TABLE IF NOT EXISTS terms (userId TEXT NOT NULL, doc TEXT NOT NULL, version INTEGER NOT NULL,
+    at INTEGER NOT NULL, PRIMARY KEY (userId, doc, version))`);
   return {
     async get(userId: string): Promise<string | null> {
       return ((await db.get('SELECT handle FROM handles WHERE userId = ?', userId)) as { handle: string } | undefined)?.handle ?? null;
@@ -79,9 +82,29 @@ export async function openHandles(path: string) {
       const l = (await db.all('SELECT userId, at FROM logins')) as { userId: string; at: number }[];
       return { handles: new Map(h.map(r => [r.userId, r.handle])), logins: new Map(l.map(r => [r.userId, r.at])) };
     },
-    /** Drops everything stored about the user here: handle (freed), last sign-in, recovery requests. */
+    async acceptTerms(userId: string, doc: string, version: number, at = Date.now()): Promise<void> {
+      await db.run('INSERT INTO terms(userId, doc, version, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', userId, doc, version, at);
+    },
+    /** doc → the highest version the user accepted. */
+    async acceptedTerms(userId: string): Promise<Record<string, number>> {
+      const rows = (await db.all('SELECT doc, MAX(version) AS version FROM terms WHERE userId = ? GROUP BY doc ORDER BY doc', userId)) as
+        { doc: string; version: number }[];
+      return Object.fromEntries(rows.map(r => [r.doc, r.version]));
+    },
+    /** Everything stored about the user here, for their data export. */
+    async exportUser(userId: string) {
+      return {
+        handle: await this.get(userId),
+        lastSignIn: ((await db.get('SELECT at FROM logins WHERE userId = ?', userId)) as { at: number } | undefined)?.at ?? null,
+        termsAccepted: (await db.all('SELECT doc, version, at FROM terms WHERE userId = ? ORDER BY at', userId)) as
+          { doc: string; version: number; at: number }[],
+        recoveryRequests: (await db.all('SELECT oldHandle, details, createdAt, status FROM requests WHERE userId = ? ORDER BY id', userId)) as
+          Omit<RecoveryRequest, 'id' | 'userId'>[],
+      };
+    },
+    /** Drops everything stored about the user here: handle (freed), last sign-in, recovery requests, accepted terms. */
     async forget(userId: string): Promise<void> {
-      for (const t of ['handles', 'logins', 'requests']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
+      for (const t of ['handles', 'logins', 'requests', 'terms']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
     },
     close: () => db.close(),
   };

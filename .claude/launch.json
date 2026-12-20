@@ -1,6 +1,13 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "account", "runtimeExecutable": "pnpm", "runtimeArgs": ["start"], "port": 4333 }
+    { "name": "account", "runtimeExecutable": "pnpm", "runtimeArgs": ["start"], "port": 4333 },
+    {
+      "name": "account-legal",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["exec", "ng", "serve", "--port", "4334"],
+      "env": { "LEGAL_DIR": "./legal.example" },
+      "port": 4334
+    }
   ]
 }

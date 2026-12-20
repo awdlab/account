@@ -5,6 +5,7 @@ import { errorHandler, middleware } from 'supertokens-node/framework/express';
 import Session from 'supertokens-node/recipe/session';
 import ThirdParty from 'supertokens-node/recipe/thirdparty';
 import UserMetadata from 'supertokens-node/recipe/usermetadata';
+import { callApps, GrantApp } from './grants';
 import { ClaimResult, Handles } from './handles';
 
 const PROVIDERS = ['google', 'discord', 'github'] as const;
@@ -13,7 +14,7 @@ const PROVIDERS = ['google', 'discord', 'github'] as const;
  * The one place users sign in: the OAuth providers' only redirect URI is `<APP_URL>/auth/callback`. The session cookie
  * goes on COOKIE_DOMAIN (e.g. `.awdlab.dev`), so every app there that shares the SuperTokens core sees it.
  */
-export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
+export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: GrantApp[] = []): Router {
   const uri = env['SUPERTOKENS_CONNECTION_URI'], appUrl = env['APP_URL'];
   if (!uri || !appUrl) throw new Error('SUPERTOKENS_CONNECTION_URI and APP_URL are required');
   if (env['NODE_ENV'] === 'production' && !env['COOKIE_DOMAIN']) throw new Error('COOKIE_DOMAIN is required in production');
@@ -30,8 +31,10 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
       Session.init({
         cookieDomain: env['COOKIE_DOMAIN'] || undefined,
         // Every sign-in to any awdlab app happens here, so a new session is a sign-in: stamp it for /admin.
+        // The terms the user accepted ride in the access token (`terms: {doc: version}`), so apps check them offline.
         override: { functions: orig => ({ ...orig, async createNewSession(input) {
-          const session = await orig.createNewSession(input);
+          const terms = await handles.acceptedTerms(input.userId).catch(() => ({}));
+          const session = await orig.createNewSession({ ...input, accessTokenPayload: { ...input.accessTokenPayload, terms } });
           handles.touch(input.userId).catch(e => console.error('stamping the sign-in failed', e));
           return session;
         } }) },
@@ -75,6 +78,41 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
     }
     return claimed;
   };
+  /**
+   * Deletes the user everywhere: every app with hooks deletes its data first; only when all of them did is the user
+   * removed from the core (sign-in, sessions, metadata) and from here. Apps must treat a repeat as success, so a retry
+   * after a failure is safe. ponytail: retried by hand (the user or the admin tries again), no queue.
+   */
+  const deleteAccount = async (id: string): Promise<string[]> => {
+    const failed = (await callApps(apps, 'user-deleted', id)).filter(a => !a.ok).map(a => a.id);
+    if (failed.length) return failed;
+    if (await supertokens.getUser(id)) await supertokens.deleteUser(id);
+    await handles.forget(id);
+    return [];
+  };
+  /** Everything about the user, here and in every app with hooks, as one JSON file (GDPR Art. 15 / 20). */
+  const exportAccount = async (id: string, res: Response) => {
+    const user = await supertokens.getUser(id);
+    const data: Record<string, unknown> = {
+      exportedAt: new Date().toISOString(),
+      account: {
+        id, emails: user?.emails ?? [], signIn: user?.thirdParty.map(t => ({ provider: t.id, userId: t.userId })) ?? [],
+        signedUp: user?.timeJoined ? new Date(user.timeJoined).toISOString() : null, ...(await handles.exportUser(id)),
+      },
+    };
+    for (const a of await callApps(apps, 'user-export', id)) data[a.id] = a.ok ? a.body : { error: 'unavailable' };
+    res.set('content-disposition', 'attachment; filename="awdlab-export.json"').json(data);
+  };
+  r.delete('/api/me', async (req: Request, res: Response) => {
+    const session = await Session.getSession(req, res);
+    const failed = await deleteAccount(session.getUserId());
+    if (failed.length) return void res.status(502).json({ error: 'apps', apps: failed });
+    res.json({});
+  });
+  r.get('/api/me/export', async (req: Request, res: Response) => {
+    const session = await Session.getSession(req, res);
+    await exportAccount(session.getUserId(), res);
+  });
   r.put('/api/me/handle', async (req: Request, res: Response) => {
     const session = await Session.getSession(req, res);
     const { result, handle } = await setHandle(session.getUserId(), req.body?.handle);
@@ -181,15 +219,16 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles): Router {
     if (result !== 'ok') return void res.status(STATUS[result]).json({ error: result });
     res.json({ handle });
   });
-  /** Deletes the user from the core (sessions, metadata, id mapping) and frees their handle. Apps keep their own data. */
+  /** Deletes the user in every app, the core (sessions, metadata, id mapping) and here; frees their handle. */
   r.delete('/api/admin/accounts/:id', async (req: Request, res: Response) => {
     const id = String(req.params['id']);
     const session = await Session.getSession(req, res);
     if (id === session.getUserId()) return void res.status(400).json({ error: 'self' });
-    if (await supertokens.getUser(id)) await supertokens.deleteUser(id);
-    await handles.forget(id);
+    const failed = await deleteAccount(id);
+    if (failed.length) return void res.status(502).json({ error: 'apps', apps: failed });
     res.json({});
   });
+  r.get('/api/admin/accounts/:id/export', async (req: Request, res: Response) => exportAccount(String(req.params['id']), res));
   r.post('/api/admin/requests/:id/reject', async (req: Request, res: Response) => {
     await handles.setRequestStatus(Number(req.params['id']), 'rejected');
     res.json({});

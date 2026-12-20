@@ -1,4 +1,4 @@
-import { Component, afterNextRender, inject } from '@angular/core';
+import { Component, afterNextRender, inject, signal } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { getJson, superTokens } from './auth';
 import { Backdrop } from './backdrop';
@@ -24,6 +24,8 @@ import { Notice } from './notice';
     app-logo { margin-bottom: 1.75rem; }
     .error { margin: 1rem 0 0; color: var(--aw-deep); font-weight: 600; }
     .error:empty { display: none; }
+    footer { position: relative; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; justify-content: center; font-size: .9rem; }
+    footer a { color: #fff; }
   `,
   template: `
     <app-backdrop />
@@ -62,13 +64,23 @@ import { Notice } from './notice';
       <router-outlet />
       <p class="error" role="alert">{{ notice.error() }}</p>
     </main>
+    @if (legal(); as l) {
+      <footer>
+        @if (l.impressum) { <a routerLink="/impressum">Impressum</a> }
+        @if (l.privacy) { <a routerLink="/privacy">Privacy</a> }
+        @if (l.terms['account']) { <a routerLink="/terms/account">Terms</a> }
+      </footer>
+    }
   `,
 })
 export class App {
   protected readonly notice = inject(Notice);
+  /** What the operator set up (LEGAL_DIR); nothing on an instance without legal texts. */
+  protected readonly legal = signal<{ impressum: string | null; privacy: string | null; terms: Record<string, number> } | null>(null);
 
   constructor() {
     afterNextRender(async () => {
+      fetch('/api/legal').then(r => r.json()).then(l => this.legal.set(l), () => undefined);
       this.notice.recovery.set(await getJson<ReturnType<Notice['recovery']>>('/api/recovery').catch(() => null));
     });
   }

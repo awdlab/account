@@ -37,6 +37,37 @@ POST https://account.awdlab.dev/api/grants/redeem   Authorization: Bearer <app s
 - Register `https://account.<domain>/api/grants/callback` on the Google client too. Until Google verifies the consent
   screen for these scopes, only test users listed in the Google Cloud console can consent.
 
+## Legal texts and terms
+
+Optional, per instance: `LEGAL_DIR` points at a read-only folder with the operator's texts (layout and an example in
+[legal.example/](legal.example)). Unset, there are no legal pages and nothing to accept: right for a home server. The
+texts are not in this repo or the image: awdlab's live in awdware-secrets and are mounted into the stack. Read at
+startup: restart after changing them.
+
+- `/impressum` (sent with `X-Robots-Tag: noindex`, address drawn client-side as SVG), `/privacy`, `/terms/<doc>?v=<n>`.
+- `GET /api/legal` (any origin): `{impressum, privacy, terms: {doc: version}}`, links null when not set up. Apps take
+  their footer links and the current versions from it.
+- Terms: `terms/account.md` applies to everyone, `terms/<app id>.md` to users of that app. Bump the frontmatter
+  `version` only for material changes; keep the old file as `<doc>.v<n>.md`. Each acceptance is stored
+  (`terms` table: user, doc, version, time) and the accepted versions ride in the access token as `terms: {doc: version}`.
+- Send users to `/login?return=<url>&product=<app id>` or, when the app finds an outdated version at its start,
+  `/terms?product=<app id>&return=<url>`. They accept what's missing (one checkbox per doc) and come back.
+- An app checks `session.getAccessTokenPayload().terms` against `/api/legal` on its server: block only docs never
+  accepted; for an outdated version send the user to `/terms` at the next app start, never in the middle of something.
+
+## Account hooks (deletion and export)
+
+An entry in `GRANT_APPS` may have `hooks`, the base URL of the app's account hooks. The account app POSTs
+`{"userId": "..."}` with `Authorization: Bearer <the app's secret>` to
+
+- `<hooks>/user-deleted`: delete everything stored for that user, answer 2xx. A repeat must also answer 2xx. The user is
+  only removed from the core and here once every app answered 2xx; otherwise nothing else happens and the user (or the
+  admin) tries again later.
+- `<hooks>/user-export`: answer with a JSON object of everything stored for that user. It goes into the user's download
+  under the app's id (`{"error": "unavailable"}` if the app failed).
+
+Users delete their account and download their data on the account page; admins do both per user on `/admin`.
+
 ## What an app needs
 
 Backend: SuperTokens `Session.init({ cookieDomain: '.awdlab.dev' })` (no ThirdParty recipe), same connection URI and
@@ -88,8 +119,8 @@ dropped every user. Their data in the apps is still there under their old user i
   user to the old user id (`createUserIdMapping`), so every app sees the old id and data again, with the old handle.
   Anything an app stored under the new id meanwhile is not merged. Check the details yourself first.
 - `/admin` also lists every account: live, recovered (has a user id mapping) or lost (only its handle is left), with
-  sign-up and last sign-in (stamped on every new session from this release on). Admins can change a handle or delete an
-  account for good (core user, sessions, metadata, handle, requests); data the apps keep under that id stays.
+  sign-up and last sign-in (stamped on every new session from this release on). Admins can change a handle, export an
+  account, or delete it for good (every app's data via its hooks, core user, sessions, metadata, handle, requests).
   "Link…" on a lost account does what approving a request does, without a request: name the new account by handle,
   email or id.
 

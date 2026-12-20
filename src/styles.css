@@ -18,3 +18,5 @@ p { margin: 0 0 1.25rem; }
 
 /* /admin has a table of every account: give it room. :root beats the app shell's own main rule. */
 :root main:has(app-admin) { max-width: 72rem; }
+/* Legal texts read better wider than the sign-in card. */
+:root main:has(app-legal) { max-width: 46rem; }

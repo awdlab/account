@@ -1,10 +1,9 @@
 import { Component, afterNextRender, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { JigButton } from '@awdlab/jig/button';
-import { Me, getJson, returnHost, returnTo, superTokens } from './auth';
+import { Me, download, getJson, rememberReturn, returnHost, returnTo, sendJson, superTokens } from './auth';
 import { HandleForm } from './handle-form';
 import { Notice } from './notice';
-import { safeReturn } from './sites';
 
 const PROVIDER_NAMES: Record<string, string> = { google: 'Google', discord: 'Discord', github: 'GitHub' };
 
@@ -17,6 +16,9 @@ const PROVIDER_NAMES: Record<string, string> = { google: 'Google', discord: 'Dis
     dt { color: var(--aw-muted); }
     dd { margin: 0; overflow-wrap: anywhere; }
     .actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
+    section { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid #0002; }
+    h2 { font-size: 1.15rem; margin: 0 0 .25rem; }
+    .data { display: flex; flex-wrap: wrap; gap: .75rem; }
   `,
   template: `
     @if (me(); as m) {
@@ -32,6 +34,14 @@ const PROVIDER_NAMES: Record<string, string> = { google: 'Google', discord: 'Dis
         @if (m.admin) { <a jigButton kind="link" routerLink="/admin">Admin</a> }
         <button jigButton kind="link" type="button" (click)="signOut()">Sign out of all apps</button>
       </div>
+      <section aria-labelledby="your-data">
+        <h2 id="your-data">Your data</h2>
+        <p class="muted">Download everything every awdlab app stores about you, or delete your account and all of it.</p>
+        <div class="data">
+          <button jigButton type="button" [disabled]="busy()" (click)="exportData()">Download my data</button>
+          <button jigButton kind="link" type="button" [disabled]="busy()" (click)="deleteAccount(m)">Delete my account</button>
+        </div>
+      </section>
     } @else {
       <h1>Your account</h1>
       <p class="muted" role="status">One moment…</p>
@@ -49,7 +59,7 @@ export class Home {
 
   constructor() {
     afterNextRender(async () => {
-      if (this.query.has('return')) returnTo.set(safeReturn(this.query.get('return'), location));
+      rememberReturn(this.query);
       this.host.set(returnHost());
       this.back.set(returnTo.get() ?? '');
       const me = await getJson<Me>('/api/me');
@@ -57,6 +67,29 @@ export class Home {
       if (!me.handle) return void this.router.navigateByUrl('/handle');
       this.me.set(me);
     });
+  }
+
+  protected readonly busy = signal(false);
+
+  protected async exportData() {
+    this.busy.set(true);
+    const ok = await download('/api/me/export', 'awdlab-export.json').catch(() => false);
+    this.busy.set(false);
+    this.notice.error.set(ok ? '' : "Couldn't put your data together. Try again in a minute.");
+  }
+
+  protected async deleteAccount(m: Me) {
+    const name = m.handle ?? 'delete';
+    if (prompt(`This deletes your awdlab account and everything every awdlab app stores about you: your handle, ` +
+      `progress, recipes and so on. It can't be undone.\n\nType "${name}" to confirm.`)?.trim() !== name) return;
+    this.busy.set(true);
+    const code = await sendJson('DELETE', '/api/me').catch(() => 'network');
+    this.busy.set(false);
+    if (code) return this.notice.error.set(code === 'apps'
+      ? "Some apps couldn't delete your data right now, so your account still exists. Try again later."
+      : "Couldn't delete your account. Try again in a minute.");
+    await (await superTokens()).Session.signOut().catch(() => undefined);
+    location.assign('/login');
   }
 
   protected renamed(handle: string) {

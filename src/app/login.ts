@@ -1,14 +1,14 @@
 import { Component, afterNextRender, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { PROVIDERS, ProviderId, returnHost, returnTo, startLogin, superTokens } from './auth';
+import { PROVIDERS, ProviderId, rememberReturn, returnHost, startLogin, superTokens } from './auth';
 import { continueSignedIn } from './next';
 import { Notice } from './notice';
 import { ProviderButtons } from './provider-buttons';
-import { safeReturn } from './sites';
 
 /**
  * `/login?return=<app url>`. Already signed in → straight on (that is the single sign-on). Otherwise the sign-in
- * methods. `provider=<id>` skips the list (frame still sends it).
+ * methods. `provider=<id>` skips the list (frame still sends it). `product=<app id>`: that app's terms are shown with
+ * the account's after signing in.
  */
 @Component({
   selector: 'app-login',
@@ -32,7 +32,7 @@ export class Login {
 
   constructor() {
     afterNextRender(async () => {
-      if (this.query.has('return')) returnTo.set(safeReturn(this.query.get('return'), location));
+      rememberReturn(this.query);
       this.host.set(returnHost());
       const { Session } = await superTokens();
       if (await Session.doesSessionExist()) return continueSignedIn(this.router);

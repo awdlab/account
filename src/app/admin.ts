@@ -1,7 +1,7 @@
 import { Component, afterNextRender, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { JigButton } from '@awdlab/jig/button';
-import { sendJson, superTokens } from './auth';
+import { download, sendJson, superTokens } from './auth';
 
 interface Request {
   id: number; userId: string; oldHandle: string; details: string; createdAt: number;
@@ -21,7 +21,7 @@ const ERRORS: Record<string, string> = {
   taken: 'Someone else has that handle.', invalid: 'Use 3 to 20 lowercase letters, digits or underscores.',
   blocked: "That handle isn't allowed.", self: "You can't delete your own account here.",
   'already-linked': 'That account is already linked to an old one.', 'not-lost': 'That account is not lost (any more).',
-  'no-user': 'No such account.',
+  'no-user': 'No such account.', apps: "Some apps couldn't delete the user's data: nothing else was deleted. Try again later.",
 };
 
 /** `/admin`: recovery requests for accounts lost in the 2026-12 incident, and every account. Only for ADMIN_IDS. */
@@ -133,6 +133,7 @@ const ERRORS: Record<string, string> = {
                         } @else {
                           <button jigButton kind="link" type="button" [disabled]="busy()" (click)="edit(a)">Edit</button>
                         }
+                        <button jigButton kind="link" type="button" [disabled]="busy()" (click)="exportData(a)">Export</button>
                         <button jigButton kind="link" type="button" [disabled]="busy()" (click)="remove(a)">Delete</button>
                       }
                     </td>
@@ -225,14 +226,22 @@ export class Admin {
     const name = a.handle ?? a.id;
     const what = a.status === 'lost'
       ? `This forgets the lost account @${name}: its handle becomes free and it can no longer be recovered.`
-      : `This permanently deletes ${a.handle ? '@' + name : name} (${a.emails.join(', ') || 'no email'}): sign-in, sessions and handle. ` +
-        `Data the apps keep under ${a.id} stays there.`;
+      : `This permanently deletes ${a.handle ? '@' + name : name} (${a.emails.join(', ') || 'no email'}): sign-in, sessions, handle ` +
+        `and everything the apps keep under ${a.id}.`;
     if (prompt(`${what} This can't be undone.\n\nType "${name}" to confirm.`)?.trim() !== name) return;
     this.busy.set(true);
     const code = await sendJson('DELETE', `/api/admin/accounts/${encodeURIComponent(a.id)}`).catch(() => 'network');
     this.busy.set(false);
     this.error.set(code ? ERRORS[code] ?? `That didn't work: ${code}` : '');
     await this.load();
+  }
+
+  protected async exportData(a: Account) {
+    this.busy.set(true);
+    const ok = await download(`/api/admin/accounts/${encodeURIComponent(a.id)}/export`, `awdlab-export-${a.handle ?? a.id}.json`)
+      .catch(() => false);
+    this.busy.set(false);
+    this.error.set(ok ? '' : "Couldn't export that account.");
   }
 
   protected async decide(q: Request, action: 'approve' | 'reject') {

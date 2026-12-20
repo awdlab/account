@@ -1,4 +1,4 @@
-import { parentDomain } from './sites';
+import { parentDomain, safeReturn } from './sites';
 
 const load = () => Promise.all([
   import('supertokens-web-js'), import('supertokens-web-js/recipe/session'), import('supertokens-web-js/recipe/thirdparty'),
@@ -34,6 +34,31 @@ export const returnTo = {
   get: () => sessionStorage.getItem(RETURN),
   set: (url: string | null) => (url ? sessionStorage.setItem(RETURN, url) : sessionStorage.removeItem(RETURN)),
 };
+
+/** The app the user came from, by id (`recipes`): its terms are shown with the account's (this tab only). */
+const PRODUCT = 'account.product';
+export const product = {
+  get: () => sessionStorage.getItem(PRODUCT),
+  set: (id: string | null) => (id ? sessionStorage.setItem(PRODUCT, id) : sessionStorage.removeItem(PRODUCT)),
+};
+
+/** Remembers where to go back to (and for which app) from an app's `?return=…&product=…`. */
+export function rememberReturn(query: { has(k: string): boolean; get(k: string): string | null }): void {
+  if (!query.has('return')) return;
+  returnTo.set(safeReturn(query.get('return'), location));
+  product.set(query.get('product'));
+}
+
+/** Downloads a JSON file the session may read (fetch, so an expired session is refreshed first). */
+export async function download(url: string, name: string): Promise<boolean> {
+  await superTokens();
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok) return false;
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: name });
+  a.click();
+  URL.revokeObjectURL(a.href);
+  return true;
+}
 
 export async function startLogin(provider: ProviderId): Promise<void> {
   const { ThirdParty } = await superTokens();
