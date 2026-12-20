@@ -1,5 +1,9 @@
 import { Component, afterNextRender, inject, signal } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { JigIcon } from '@awdlab/jig/icon';
+import arrowLeft from '@iconify/icons-tabler/arrow-left';
+import { filter, map } from 'rxjs';
 import { getJson, superTokens } from './auth';
 import { Backdrop } from './backdrop';
 import { Logo } from './logo';
@@ -7,7 +11,7 @@ import { Notice } from './notice';
 
 @Component({
   selector: 'app-root',
-  imports: [Backdrop, Logo, RouterLink, RouterOutlet],
+  imports: [Backdrop, JigIcon, Logo, RouterLink, RouterOutlet],
   styles: `
     :host { display: grid; place-items: center; align-content: center; gap: 1.5rem; min-height: 100dvh; padding: 1.5rem 1rem; box-sizing: border-box; }
     .incident {
@@ -21,7 +25,12 @@ import { Notice } from './notice';
       position: relative; width: 100%; max-width: 25rem; box-sizing: border-box; padding: 1.75rem 1.75rem 2rem;
       background: #fff; color: var(--aw-ink); border-radius: 20px; box-shadow: 10px 10px 0 var(--aw-deep);
     }
-    app-logo { margin-bottom: 1.75rem; }
+    .home {
+      display: inline-flex; align-items: center; gap: .4rem; margin: 0 0 1.75rem -.4rem; padding: .2rem .4rem;
+      border-radius: 10px; color: inherit; text-decoration: none;
+    }
+    .home:hover, .home:focus-visible { background: #0000000d; }
+    .home jig-icon { width: 1.25rem; height: 1.25rem; color: var(--aw-muted); }
     .error { margin: 1rem 0 0; color: var(--aw-deep); font-weight: 600; }
     .error:empty { display: none; }
     footer { position: relative; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; justify-content: center; font-size: .9rem; }
@@ -60,7 +69,11 @@ import { Notice } from './notice';
       </aside>
     }
     <main>
-      <app-logo />
+      <!-- the logo always leads to the account page; elsewhere an arrow says so -->
+      <a class="home" routerLink="/" [attr.aria-label]="back() ? 'Back to your account' : 'Your account'">
+        @if (back()) { <jig-icon [icon]="arrowLeft" /> }
+        <app-logo />
+      </a>
       <router-outlet />
       <p class="error" role="alert">{{ notice.error() }}</p>
     </main>
@@ -75,6 +88,12 @@ import { Notice } from './notice';
 })
 export class App {
   protected readonly notice = inject(Notice);
+  protected readonly arrowLeft = arrowLeft;
+  /** Not on the account page itself, nor in the sign-in steps that have nowhere else to go. */
+  protected readonly back = toSignal(inject(Router).events.pipe(
+    filter(e => e instanceof NavigationEnd),
+    map(e => !['/', '/login', '/auth/callback'].includes(new URL(e.urlAfterRedirects, 'http://x').pathname)),
+  ), { initialValue: false });
   /** What the operator set up (LEGAL_DIR); nothing on an instance without legal texts. */
   protected readonly legal = signal<{ impressum: string | null; privacy: string | null; terms: Record<string, number> } | null>(null);
 
