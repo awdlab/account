@@ -10,7 +10,8 @@
     "local:logs": "docker compose -f compose.local.yml logs -f",
     "local:rebuild": "docker compose -f compose.local.yml build --no-cache && docker compose -f compose.local.yml up -d",
     "build": "ng build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lib:build": "tsc -p packages/account"
   },
   "dependencies": {
     "@angular/common": "^22.3.0",

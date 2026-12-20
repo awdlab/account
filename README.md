@@ -78,6 +78,10 @@ Frontend: `Session.init({ tokenTransferMethod: 'cookie', sessionTokenFrontendDom
 
 Signing out in any app signs out of all of them.
 
+Legal links, the terms check and the account hooks: [`@awdlab/account`](packages/account) (npm). It lives in
+`packages/account`, outside the pnpm workspace (no dependencies; `pnpm lib:build`, tests run with `pnpm test`), and is
+published by `.github/workflows/publish-lib.yml` on every push to `main` that changes it.
+
 ## Dev
 
 **Convention: locally the account app is always http://localhost:4333** (never :4300). playdesk and awd-frame send

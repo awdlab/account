@@ -1,0 +1,57 @@
+name: Publish @awdlab/account
+
+# Every push to main that changes packages/account publishes it to npm (also by hand: Run workflow).
+#
+# Version: the one in packages/account/package.json if npm doesn't have it yet (bump it there for a minor/major or a
+# prerelease like 0.2.0-next.0, which goes out under the `next` tag); otherwise the next patch after the newest on npm.
+# CI does not commit the bumped version back, so package.json may lag behind npm: npm is the truth.
+#
+# Auth: npm Trusted Publishing (OIDC), no NPM_TOKEN. On npmjs.com, the package's Settings → Trusted Publisher must name
+# repo awdlab/account and this workflow file. A trusted publisher can only be set on a package that exists, so the very
+# first version is published once by hand: `pnpm lib:build`, then `cd packages/account && npm publish --access public`
+# after `npm login`. Don't set setup-node's `registry-url`: its placeholder token would make npm skip OIDC (E404).
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["packages/account/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-lib
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Upgrade npm for OIDC trusted publishing (needs >= 11.5.1)
+        run: npm install -g npm@latest
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm lib:build
+      - name: Pick the version
+        working-directory: packages/account
+        run: |
+          local=$(node -p "require('./package.json').version")
+          if npm view "@awdlab/account@$local" version >/dev/null 2>&1; then
+            latest=$(npm view @awdlab/account version)
+            npm version --no-git-tag-version "$(node -p "const [a,b,c]='$latest'.split('.');[a,b,+c+1].join('.')")"
+          fi
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+      - name: Publish
+        working-directory: packages/account
+        run: |
+          tag=latest; case "$VERSION" in *-*) tag=next;; esac
+          npm publish --access public --tag "$tag"

@@ -1,0 +1,15 @@
+{
+  "name": "@awdlab/account",
+  "version": "0.1.0",
+  "description": "What an awdlab app needs from the awdlab account app: sign-in links, legal links, the terms check and the account hooks.",
+  "license": "MIT",
+  "type": "module",
+  "repository": { "type": "git", "url": "git+https://github.com/awdlab/account.git", "directory": "packages/account" },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./server": { "types": "./dist/server.d.ts", "default": "./dist/server.js" }
+  },
+  "files": ["dist"],
+  "sideEffects": false,
+  "engines": { "node": ">=22" }
+}
