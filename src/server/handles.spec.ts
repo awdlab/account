@@ -63,6 +63,8 @@ describe('handles backup', () => {
     const dir = mkdtempSync(join(tmpdir(), 'acc-'));
     const h = await openHandles(join(dir, 'account.db'));
     await h.claim('a', 'anna_1');
+    // A leftover from a run that was killed mid-copy must not block every later backup.
+    (await import('node:fs')).writeFileSync(join(dir, 'backup.db'), 'half');
     await h.backup(join(dir, 'backup.db'));
     const copy = await openHandles(join(dir, 'backup.db'));
     expect(await copy.get('a')).toBe('anna_1');

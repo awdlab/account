@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { connect } from '@tursodatabase/database';
 import { BLOCKLIST } from './blocklist';
@@ -107,7 +107,11 @@ export async function openHandles(path: string) {
       for (const t of ['handles', 'logins', 'requests', 'terms']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
     },
     /** A consistent copy of the db at `dest` while it stays in use (the backup signal, see server.ts). */
-    backup: async (dest: string) => void (await db.exec(`VACUUM INTO '${dest.replaceAll("'", "''")}'`)),
+    backup: async (dest: string) => {
+      // VACUUM INTO refuses an existing file: a leftover from a killed run would block every later backup.
+      await rm(dest, { force: true });
+      await db.exec(`VACUUM INTO '${dest.replaceAll("'", "''")}'`);
+    },
     close: () => db.close(),
   };
 }
