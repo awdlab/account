@@ -6,6 +6,7 @@ import Session from 'supertokens-node/recipe/session';
 import ThirdParty from 'supertokens-node/recipe/thirdparty';
 import UserMetadata from 'supertokens-node/recipe/usermetadata';
 import type { Deletions } from './deletions';
+import { adoptProviderEmail, isFakeEmail, saveEmail } from './email';
 import { callApps, GrantApp } from './grants';
 import { ClaimResult, Handles } from './handles';
 import { notifyAdmin } from './messages';
@@ -22,7 +23,9 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
   if (env['NODE_ENV'] === 'production' && !env['COOKIE_DOMAIN']) throw new Error('COOKIE_DOMAIN is required in production');
   const providers = PROVIDERS.flatMap(id => {
     const clientId = env[`${id.toUpperCase()}_CLIENT_ID`], clientSecret = env[`${id.toUpperCase()}_CLIENT_SECRET`];
-    return clientId && clientSecret ? [{ config: { thirdPartyId: id, clients: [{ clientId, clientSecret }] } }] : [];
+    // A Discord account registered by phone has no email: it still signs in (with SuperTokens' placeholder address) and
+    // confirms one on /email when an app needs it. Google and GitHub always give one.
+    return clientId && clientSecret ? [{ config: { thirdPartyId: id, clients: [{ clientId, clientSecret }], ...(id === 'discord' && { requireEmail: false }) } }] : [];
   });
   const admins = adminIds(env);
   supertokens.init({
@@ -30,7 +33,16 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
     appInfo: { appName: 'awdlab account', apiDomain: appUrl, websiteDomain: appUrl, apiBasePath: '/api/auth', websiteBasePath: '/auth' },
     supertokens: { connectionURI: uri, apiKey: env['SUPERTOKENS_API_KEY'] },
     recipeList: [
-      ThirdParty.init({ signInAndUpFeature: { providers } }),
+      ThirdParty.init({
+        signInAndUpFeature: { providers },
+        // The provider says whether it verified the address; a verified one becomes the user's confirmed email (email.ts).
+        override: { functions: orig => ({ ...orig, async signInUp(input) {
+          const res = await orig.signInUp(input);
+          if (res.status === 'OK') await adoptProviderEmail(handles, res.user.id, input.email, input.isVerified, input.thirdPartyId)
+            .catch(e => console.error('adopting the sign-in email failed', e));
+          return res;
+        } }) },
+      }),
       Session.init({
         cookieDomain: env['COOKIE_DOMAIN'] || undefined,
         // Every sign-in to any awdlab app happens here, so a new session is a sign-in: stamp it for /admin.
@@ -73,8 +85,8 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
     const id = session.getUserId();
     const user = await supertokens.getUser(id);
     res.json({
-      id, handle: await handles.get(id), emails: user?.emails ?? [], providers: user?.thirdParty.map(t => t.id) ?? [],
-      admin: admins.has(id),
+      id, handle: await handles.get(id), email: (await handles.email(id))?.email ?? null,
+      emails: user?.emails.filter(e => !isFakeEmail(e)) ?? [], providers: user?.thirdParty.map(t => t.id) ?? [], admin: admins.has(id),
     });
   });
   const STATUS: Record<Exclude<ClaimResult, 'ok'>, number> = { invalid: 400, blocked: 400, taken: 409 };
@@ -320,6 +332,26 @@ export async function adoptMetadataHandles(handles: Handles): Promise<number> {
     for (const u of page.users) {
       const { metadata } = await UserMetadata.getUserMetadata(u.id);
       if (typeof metadata['handle'] === 'string' && (await handles.adopt(u.id, metadata['handle']))) adopted++;
+    }
+    paginationToken = page.nextPaginationToken;
+  } while (paginationToken);
+  return adopted;
+}
+
+/**
+ * ponytail: one-time migration. Users from before confirmed emails: Google only signs in with addresses it verified, so a
+ * Google login's address becomes the confirmed email of anyone without one (Discord and GitHub users confirm theirs on
+ * /email, or get it at their next sign-in). Walks every user at startup: fine for a few thousand, remove after 2027-04-01.
+ */
+export async function adoptGoogleEmails(handles: Handles): Promise<number> {
+  let adopted = 0, paginationToken: string | undefined;
+  do {
+    const page = await supertokens.getUsersNewestFirst({ tenantId: 'public', limit: 500, paginationToken });
+    for (const u of page.users) {
+      const email = u.loginMethods.find(m => m.thirdParty?.id === 'google')?.email;
+      if (!email || isFakeEmail(email) || (await handles.email(u.id))) continue;
+      await saveEmail(handles, u.id, email, 'google');
+      adopted++;
     }
     paginationToken = page.nextPaginationToken;
   } while (paginationToken);

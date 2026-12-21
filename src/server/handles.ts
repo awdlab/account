@@ -6,6 +6,9 @@ import { BLOCKLIST } from './blocklist';
 export const HANDLE_RE = /^[a-z0-9_]{3,20}$/;
 export interface RecoveryRequest { id: number; userId: string; oldHandle: string; details: string; createdAt: number; status: string }
 export type ClaimResult = 'ok' | 'invalid' | 'blocked' | 'taken';
+/** `source`: the provider that vouched for it (`google`, `github`, `discord`), or `code` (confirmed by code or link). */
+export interface ContactEmail { email: string; source: string; at: number }
+export interface PendingEmail { userId: string; email: string; code: string; tokenHash: string; sentAt: number; tries: number }
 
 /**
  * Handles are unique across every awdlab app, so they live here (one row per user). Apps read a user's handle from
@@ -23,6 +26,12 @@ export async function openHandles(path: string) {
   // Every acceptance of a terms version (legal.ts), never overwritten: proof of what someone agreed to, and when.
   await db.exec(`CREATE TABLE IF NOT EXISTS terms (userId TEXT NOT NULL, doc TEXT NOT NULL, version INTEGER NOT NULL,
     at INTEGER NOT NULL, PRIMARY KEY (userId, doc, version))`);
+  // The user's confirmed email (email.ts): from a provider that said it is verified, or confirmed by code / link / Google.
+  // Apps read it from the user metadata (`{ email }`), written next to this table.
+  await db.exec('CREATE TABLE IF NOT EXISTS emails (userId TEXT PRIMARY KEY, email TEXT NOT NULL, source TEXT NOT NULL, at INTEGER NOT NULL)');
+  // An address waiting for its code or link (one per user). The link's token only as its hash.
+  await db.exec(`CREATE TABLE IF NOT EXISTS email_pending (userId TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL,
+    tokenHash TEXT NOT NULL UNIQUE, sentAt INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)`);
   return {
     async get(userId: string): Promise<string | null> {
       return ((await db.get('SELECT handle FROM handles WHERE userId = ?', userId)) as { handle: string } | undefined)?.handle ?? null;
@@ -91,6 +100,35 @@ export async function openHandles(path: string) {
         { doc: string; version: number }[];
       return Object.fromEntries(rows.map(r => [r.doc, r.version]));
     },
+    async email(userId: string): Promise<ContactEmail | null> {
+      return ((await db.get('SELECT email, source, at FROM emails WHERE userId = ?', userId)) as ContactEmail | undefined) ?? null;
+    },
+    async setEmail(userId: string, email: string, source: string, at = Date.now()): Promise<void> {
+      await db.run(`INSERT INTO emails(userId, email, source, at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(userId) DO UPDATE SET email = excluded.email, source = excluded.source, at = excluded.at`, userId, email, source, at);
+    },
+    /** Puts back what `setEmail` replaced (when writing the metadata failed). */
+    async restoreEmail(userId: string, before: ContactEmail | null): Promise<void> {
+      if (before) await this.setEmail(userId, before.email, before.source, before.at);
+      else await db.run('DELETE FROM emails WHERE userId = ?', userId);
+    },
+    async pendingEmail(userId: string): Promise<PendingEmail | null> {
+      return ((await db.get('SELECT * FROM email_pending WHERE userId = ?', userId)) as PendingEmail | undefined) ?? null;
+    },
+    async pendingByToken(tokenHash: string): Promise<PendingEmail | null> {
+      return ((await db.get('SELECT * FROM email_pending WHERE tokenHash = ?', tokenHash)) as PendingEmail | undefined) ?? null;
+    },
+    async putPending(p: Omit<PendingEmail, 'tries'>): Promise<void> {
+      await db.run(`INSERT INTO email_pending(userId, email, code, tokenHash, sentAt) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(userId) DO UPDATE SET email = excluded.email, code = excluded.code, tokenHash = excluded.tokenHash,
+        sentAt = excluded.sentAt, tries = 0`, p.userId, p.email, p.code, p.tokenHash, p.sentAt);
+    },
+    async countTry(userId: string): Promise<void> {
+      await db.run('UPDATE email_pending SET tries = tries + 1 WHERE userId = ?', userId);
+    },
+    async dropPending(userId: string): Promise<void> {
+      await db.run('DELETE FROM email_pending WHERE userId = ?', userId);
+    },
     /** Everything stored about the user here, for their data export. */
     async exportUser(userId: string) {
       return {
@@ -98,13 +136,15 @@ export async function openHandles(path: string) {
         lastSignIn: ((await db.get('SELECT at FROM logins WHERE userId = ?', userId)) as { at: number } | undefined)?.at ?? null,
         termsAccepted: (await db.all('SELECT doc, version, at FROM terms WHERE userId = ? ORDER BY at', userId)) as
           { doc: string; version: number; at: number }[],
+        email: await this.email(userId),
+        emailWaitingForConfirmation: (await this.pendingEmail(userId))?.email ?? null,
         recoveryRequests: (await db.all('SELECT oldHandle, details, createdAt, status FROM requests WHERE userId = ? ORDER BY id', userId)) as
           Omit<RecoveryRequest, 'id' | 'userId'>[],
       };
     },
-    /** Drops everything stored about the user here: handle (freed), last sign-in, recovery requests, accepted terms. */
+    /** Drops everything stored about the user here: handle (freed), last sign-in, recovery requests, accepted terms, emails. */
     async forget(userId: string): Promise<void> {
-      for (const t of ['handles', 'logins', 'requests', 'terms']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
+      for (const t of ['handles', 'logins', 'requests', 'terms', 'emails', 'email_pending']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
     },
     /** A consistent copy of the db at `dest` while it stays in use (the backup signal, see server.ts). */
     backup: async (dest: string) => {

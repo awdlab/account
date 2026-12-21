@@ -26,7 +26,7 @@ const PROVIDER_NAMES: Record<string, string> = { google: 'Google', discord: 'Dis
       <p class="muted">Your handle, email and sign-in are the same in every awdlab app.</p>
       <app-handle-form [current]="m.handle" (saved)="renamed($event)" />
       <dl>
-        <dt>Email</dt><dd>{{ m.emails.join(', ') || 'None' }}</dd>
+        <dt>Email</dt><dd>{{ m.email ?? 'None yet' }} · <a routerLink="/email" [queryParams]="{ change: 1 }">{{ m.email ? 'Change' : 'Add one' }}</a></dd>
         <dt>Sign-in</dt><dd>{{ providers() }}</dd>
       </dl>
       <div class="actions">

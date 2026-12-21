@@ -1,7 +1,7 @@
 import { Component, afterNextRender, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { JigButton } from '@awdlab/jig/button';
-import { superTokens } from './auth';
+import { finishGoogleEmail, googleEmail, superTokens } from './auth';
 import { continueSignedIn } from './next';
 import { Notice } from './notice';
 
@@ -25,6 +25,12 @@ export class Callback {
 
   constructor() {
     afterNextRender(async () => {
+      if (googleEmail.take()) {
+        const code = await finishGoogleEmail().catch(() => 'failed');
+        this.notice.error.set(code === 'unverified' ? "Google hasn't verified that account's address. Send a code instead."
+          : code === 'denied' ? '' : code ? "Couldn't get the address from Google. Send a code instead." : '');
+        return void this.router.navigateByUrl('/email');
+      }
       try {
         const { ThirdParty } = await superTokens();
         const res = await ThirdParty.signInAndUp();

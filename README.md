@@ -122,6 +122,20 @@ pnpm test
 - One-time, manual: the Google, Discord and GitHub OAuth apps used for local dev must allow the redirect URI
   `http://localhost:4333/auth/callback`.
 
+## Confirmed emails
+
+The only address apps write to (`emailOf` in the package, `to: {userId}` messages); stored in the `emails` table and
+mirrored into the user metadata (`email`). It comes from:
+
+- the sign-in, when the provider says it verified the address (Google always, GitHub and Discord per account);
+- `/email?return=<app url>&product=<id>`: the user types an address and confirms it by a 6-digit code or the link in the
+  mail (30 minutes, 5 tries, one mail a minute), or takes their Google account's address. The Google round trip uses
+  the sign-in's `/auth/callback` (no extra redirect URI at Google) and does not sign in or link that Google account.
+
+A Discord account registered by phone has no email: it signs in anyway (`requireEmail: false`, SuperTokens stores a
+`…@stfakeemail.supertokens.com` placeholder that never counts) and confirms one on `/email` when an app asks for it.
+SuperTokens' own `emails` (shown in `/admin` and the export) are the providers' addresses, confirmed or not.
+
 ## Deploy
 
 Same as playdesk: every push to `main` builds `ghcr.io/awdlab/account:test` and deploys the test environment;
@@ -134,7 +148,7 @@ Delivery credentials for the awdlab apps live only here: apps send email and Dis
 with their `GRANT_APPS` secret, via `sendMessage` in `@awdlab/account/server` (see the package README).
 
 - `via: 'email'`: SMTP from `MAIL_URL` (e.g. `smtps://name%40gmail.com:app-password@smtp.gmail.com`), sender `MAIL_FROM`
-  or the URL's user. To `{userId}` (their first email), or a raw `{email}`. HTML, text, attachments (base64, `cid` for
+  or the URL's user. To `{userId}` (their confirmed email, see "Confirmed emails"), or a raw `{email}`. HTML, text, attachments (base64, `cid` for
   inline images). Reserved domains (`example.com`, `.test`, ...) are only logged.
 - `via: 'discord'`: a DM from the bot (`DISCORD_BOT_TOKEN`, see below) to `{userId}` (their Discord login; they must share
   a server with the bot) or `{admin: true}` (`DISCORD_NOTIFY_USER_ID`).

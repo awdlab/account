@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expressAuth } from './express.js';
 import { honoAuth } from './hono.js';
-import { account, accountOrigin, cleanReturn, termsGate } from './server.js';
+import { account, accountOrigin, cleanReturn, DEV_NO_EMAIL_ID, isEmailRequired, termsGate } from './server.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -101,6 +101,38 @@ describe('adapters in dev mode', () => {
       method: 'POST', headers: { authorization: 'Bearer s', 'content-type': 'application/json' }, body: '{"userId":"u2"}' });
     expect(res.status).toBe(200);
     expect(hook.onDeleteUser).toHaveBeenCalledWith('u2');
+  });
+});
+
+describe('requireEmail (dev mode)', () => {
+  const lobby = { ok: true };
+  it('express: 401 signed out, 403 email for the dev user without one, else through', async () => {
+    const auth = expressAuth({}, { product: 'p' });
+    const app = express();
+    app.post('/api/lobby', auth.requireEmail, (_req, res) => void res.json(lobby));
+    const server = app.listen(0);
+    const post = (uid?: string) => fetch(`http://localhost:${(server.address() as { port: number }).port}/api/lobby`, {
+      method: 'POST', headers: uid ? { cookie: `p_dev_uid=${uid}` } : {} });
+    try {
+      expect((await post()).status).toBe(401);
+      const refused = await post(DEV_NO_EMAIL_ID);
+      expect([refused.status, await isEmailRequired(refused)]).toEqual([403, true]);
+      expect(await (await post('u1')).json()).toEqual(lobby);
+      expect(await auth.emailOf('u1')).toBe('u1@dev.test');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('hono: the same', async () => {
+    const auth = honoAuth({}, { product: 'p' });
+    const app = new Hono();
+    app.post('/api/lobby', auth.requireEmail, c => c.json(lobby));
+    const post = (uid?: string) => app.request('/api/lobby', { method: 'POST', headers: uid ? { cookie: `p_dev_uid=${uid}` } : {} });
+    expect((await post()).status).toBe(401);
+    expect(await isEmailRequired(await post(DEV_NO_EMAIL_ID))).toBe(true);
+    expect(await (await post('u1')).json()).toEqual(lobby);
+    expect(await isEmailRequired(new Response('{"error":"terms"}', { status: 403 }))).toBe(false);
   });
 });
 

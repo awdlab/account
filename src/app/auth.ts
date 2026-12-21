@@ -19,7 +19,7 @@ let loaded: ReturnType<typeof load> | undefined;
 /** SuperTokens, loaded and initialised once (browser only). */
 export const superTokens = () => (loaded ??= load());
 
-export interface Me { id: string; handle: string | null; emails: string[]; providers: string[]; admin: boolean }
+export interface Me { id: string; handle: string | null; email: string | null; emails: string[]; providers: string[]; admin: boolean }
 
 export const PROVIDERS = [
   { id: 'google', label: 'Google' },
@@ -66,6 +66,31 @@ export async function startLogin(provider: ProviderId): Promise<void> {
     thirdPartyId: provider,
     frontendRedirectURI: `${location.origin}/auth/callback`,
   }));
+}
+
+/** Marks a Google round trip that only takes the address (`/email`), not a sign-in: `/auth/callback` reads it. */
+export const googleEmail = {
+  take: () => { const v = sessionStorage.getItem('account.googleEmail'); sessionStorage.removeItem('account.googleEmail'); return !!v; },
+};
+
+/** Google's consent for the address of a Google account: through the sign-in's callback page, registered at Google. */
+export async function startGoogleEmail(): Promise<void> {
+  const { ThirdParty } = await superTokens();
+  const url = await ThirdParty.getAuthorisationURLWithQueryParamsAndSetState({ thirdPartyId: 'google', frontendRedirectURI: `${location.origin}/auth/callback` });
+  sessionStorage.setItem('account.googleEmail', '1');
+  location.assign(url);
+}
+
+/** Back from `startGoogleEmail`: hands Google's answer to the server, which stores the verified address. Error code or null. */
+export async function finishGoogleEmail(): Promise<string | null> {
+  const { ThirdParty } = await superTokens();
+  const params = Object.fromEntries(new URLSearchParams(location.search));
+  const state = ThirdParty.getStateAndOtherInfoFromStorage();
+  if (!state || state.stateForAuthProvider !== params['state'] || state.expiresAt < Date.now()) return 'failed';
+  if (params['error']) return params['error'] === 'access_denied' ? 'denied' : 'failed';
+  return sendJson('POST', '/api/email/google', { redirectURIInfo: {
+    redirectURIOnProviderDashboard: state.redirectURIOnProviderDashboard, redirectURIQueryParams: params, pkceCodeVerifier: state.pkceCodeVerifier,
+  } });
 }
 
 export async function getJson<T>(url: string): Promise<T | null> {

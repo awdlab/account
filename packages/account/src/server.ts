@@ -87,6 +87,23 @@ export async function adminOf(userId: string): Promise<boolean> {
   return (await UserMetadata.getUserMetadata(userId)).metadata['admin'] === true;
 }
 
+/**
+ * The user's confirmed email: the account app keeps it in the user metadata (from a provider that verified it, or
+ * confirmed by the user on its `/email` page). Null: they have none yet, send them to `emailUrl()`. The only address an
+ * app should write to.
+ */
+export async function emailOf(userId: string): Promise<string | null> {
+  const e = (await UserMetadata.getUserMetadata(userId)).metadata['email'];
+  return typeof e === 'string' && e.includes('@') ? e : null;
+}
+
+/** What `requireEmail` answers (403) for a user without a confirmed email: the app sends them to `emailUrl()`. */
+export const EMAIL_REQUIRED = { error: 'email' } as const;
+
+/** In dev mode every dev user has the address `<id>@dev.test` (never delivered), except this one, who has none. */
+export const DEV_NO_EMAIL_ID = 'dev-no-email';
+export const devEmailOf = (userId: string): string | null => (userId === DEV_NO_EMAIL_ID ? null : `${userId}@dev.test`);
+
 /** In dev mode (no SuperTokens core) the dev user with this id is the admin. Anyone can be anyone there anyway. */
 export const DEV_ADMIN_ID = 'dev-admin';
 
@@ -164,7 +181,7 @@ export async function handleAccountHook(req: HookRequest, hooks: AccountHooks): 
 
 /**
  * A message through the account app (`POST /api/messages`), which holds the delivery credentials. `to.userId` is resolved
- * there (the user's first email / linked Discord login); `to.email` is a raw address (email only); `to.admin` is the
+ * there (the user's confirmed email (`emailOf`) / linked Discord login); `to.email` is a raw address (email only); `to.admin` is the
  * awdlab admin (discord only).
  */
 export interface Message {
@@ -181,7 +198,7 @@ export interface Message {
 
 /**
  * Sends a message and waits for its delivery; nothing is queued, so a failure throws (`error` = `unauthorized`,
- * `bad-request`, `no-address` (the user has no email / no Discord login), `failed`) and the caller decides to retry or
+ * `bad-request`, `no-address` (the user has no confirmed email / no Discord login), `failed`) and the caller decides to retry or
  * drop it. Unconfigured channels in the account app (local dev) only log and resolve `{ logged: true }`.
  *
  *     await sendMessage({ url: setup.account.url, secret: env.GRANT_SECRET }, { via: 'email', to: { email }, subject, html });

@@ -3,10 +3,11 @@ import express, { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { adminIds, adoptMetadataHandles, authRouter, syncAdmins } from './server/auth';
+import { adminIds, adoptGoogleEmails, adoptMetadataHandles, authRouter, syncAdmins } from './server/auth';
 import { connectRouter } from './server/connect';
 import { GrantStore, grantAppsFromEnv } from './server/grants';
 import { openDeletions } from './server/deletions';
+import { emailRouter } from './server/email';
 import { openHandles } from './server/handles';
 import { legalRouter, loadLegal } from './server/legal';
 import { messagesRouter } from './server/messages';
@@ -38,12 +39,15 @@ async function createApi(env: NodeJS.ProcessEnv): Promise<Router> {
   const router = Router();
   const auth = authRouter(env, handles, apps, deletions); // initializes SuperTokens, which messages uses too
   // Before auth: its 16kb JSON parser on all of /api would answer 413 to mails with images (messages allows 8mb).
-  router.use(messagesRouter(env, apps));
+  const emailOf = async (id: string) => (await handles.email(id))?.email ?? null;
+  router.use(messagesRouter(env, apps, { emailOf }));
   router.use(auth);
+  router.use(emailRouter(env, handles));
   router.use(connectRouter(env, { store: new GrantStore(), apps }));
   router.use(legalRouter(legal, env['APP_URL']!, handles));
   syncAdmins(adminIds(env)).then(n => n && console.log(`synced the admin flag of ${n} user(s)`), e => console.error('syncing admins failed', e));
   adoptMetadataHandles(handles).then(n => n && console.log(`adopted ${n} handle(s) from user metadata`), e => console.error('adopting handles failed', e));
+  adoptGoogleEmails(handles).then(n => n && console.log(`confirmed the Google email of ${n} user(s)`), e => console.error('adopting Google emails failed', e));
   return router;
 }
 let api: Promise<Router> | undefined;

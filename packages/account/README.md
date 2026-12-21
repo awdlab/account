@@ -40,7 +40,8 @@ const res2 = await acc.fetch('/api/x', { method: 'POST' }, () => (busy ? banner(
 
 acc.signIn();        // → 'redirected' | 'failed'; on 'failed' show "sign-in failed" + a button for acc.retrySignIn()
 await acc.signOut(); // signs out of every awdlab app
-acc.loginUrl();      // links: sign-in, terms, account page (all come back to the current page, or the one given)
+acc.loginUrl();      // links: sign-in, terms, email, account page (all come back to the current page, or the one given)
+acc.emailUrl();      // where the user confirms an email (see "Emails")
 acc.accountUrl();
 await acc.links();   // footer: [{ label: 'Impressum' | 'Privacy' | 'Terms', href }], only what is set up
 await acc.payload(); // the access token payload, null when signed out
@@ -93,7 +94,8 @@ app.get('/api/me', async c => {
 });
 ```
 
-Also there: `auth.handleOf(userId)` (the user's awdlab handle), `auth.adminOf(userId)` (whether someone else, or a
+Also there: `auth.handleOf(userId)` (the user's awdlab handle), `auth.emailOf(userId)` and `auth.requireEmail` (see
+"Emails"), `auth.adminOf(userId)` (whether someone else, or a
 request without a session, is an admin), `auth.userId(...)`, `auth.account` (legal links and
 terms on the server). Framework-neutral pieces (`initServer`, `termsGate`, `handleAccountHook`) are in
 `@awdlab/account/server`.
@@ -104,6 +106,22 @@ The account app puts the accepted versions into the access token (`terms: { acco
 accepted block the API (403); an older accepted version lets requests through (the old version binds the user until
 they accept the new one), and `checkTermsOnStart` sends them to accept at the next app start. Never redirect
 mid-session: it would lose the user's work.
+
+## Emails
+
+Not every account has an email an app may write to: Discord logins can have an unverified one or none. The account app
+keeps one **confirmed** email per user (verified by the provider at sign-in, or confirmed by the user on its `/email`
+page by code, link or Google) and puts it in the user metadata.
+
+```ts
+const email = await auth.emailOf(userId);           // the confirmed address, or null
+app.post('/api/lobby', auth.requireEmail, handler); // 401 signed out, 403 { error: 'email' } (EMAIL_REQUIRED) without one
+
+// browser: before the user starts something that needs it (the app's own /me tells), or on the 403
+if (await isEmailRequired(res)) location.assign(acc.emailUrl()); // back to this page once it is confirmed
+```
+
+In dev mode every dev user has `<id>@dev.test` (never delivered) except `dev-no-email` (`DEV_NO_EMAIL_ID`), who has none.
 
 ## Admins
 
@@ -133,7 +151,7 @@ await sendMessage(msg, { via: 'discord', to: { userId }, subject: 'Your turn', t
 await sendMessage(msg, { via: 'discord', to: { admin: true }, text: 'ops: the backup failed' });
 ```
 
-`to.userId` is resolved by the account app (first email / Discord login); `to.email` (email only) and `to.admin` (discord
+`to.userId` is resolved by the account app (confirmed email / Discord login); `to.email` (email only) and `to.admin` (discord
 only). It waits for delivery and throws on failure (`err.code`: `unauthorized`, `bad-request`, `no-address`, `failed`);
 nothing is queued, so the caller retries or logs. Unconfigured channels (local dev) resolve `{ logged: true }`.
 

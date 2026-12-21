@@ -11,7 +11,7 @@ import type { GrantApp } from './grants';
  */
 export interface Message {
   via: 'email' | 'discord';
-  /** An awdlab user (their first email / linked Discord login), a raw address (email only) or the admin (discord only). */
+  /** An awdlab user (their confirmed email / linked Discord login), a raw address (email only) or the admin (discord only). */
   to: { userId: string } | { email: string } | { admin: true };
   /** Required for email; on Discord a bold first line. */
   subject?: string;
@@ -24,7 +24,9 @@ export interface Message {
 
 export type SendResult = { status: 200; body: { ok: true; logged?: true } } | { status: 400 | 422 | 502; body: { error: string } };
 
-interface Deps {
+export interface Deps {
+  /** The user's confirmed email (email.ts), for `to: {userId}` mails; without it they have no address. */
+  emailOf?: (userId: string) => Promise<string | null>;
   /** nodemailer's; default from MAIL_URL. */
   transport?: { sendMail(mail: object): Promise<unknown> } | null;
   fetch?: typeof fetch;
@@ -48,7 +50,7 @@ export function parseMessage(b: any): Message | null {
 /** Delivers one message. */
 export async function deliver(env: NodeJS.ProcessEnv, m: Message, deps: Deps = {}): Promise<SendResult> {
   if (m.via === 'email') {
-    const to = 'email' in m.to ? m.to.email : 'userId' in m.to ? (await supertokens.getUser(m.to.userId))?.emails[0] : undefined;
+    const to = 'email' in m.to ? m.to.email : 'userId' in m.to ? await deps.emailOf?.(m.to.userId) : undefined;
     if (!to) return { status: 422, body: { error: 'no-address' } };
     const transport = deps.transport === undefined ? mailTransport(env) : deps.transport;
     // reserved domains (RFC 2606): dev and e2e users, never deliverable

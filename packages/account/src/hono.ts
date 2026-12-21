@@ -3,7 +3,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { CollectingResponse, PreParsedRequest, errorHandler, middleware } from 'supertokens-node/framework/custom';
 import Session from 'supertokens-node/recipe/session';
 import type { HTTPMethod } from 'supertokens-node/types';
-import { adminClaim, adminOf, DEV_ADMIN_ID, devUserId, handleAccountHook, handleOf, initServer, termsGate, type Account, type AccountHooks, type ServerOptions, type SessionInfo } from './server.js';
+import { adminClaim, adminOf, DEV_ADMIN_ID, devEmailOf, devUserId, EMAIL_REQUIRED, emailOf, handleAccountHook, handleOf, initServer, termsGate, type Account, type AccountHooks, type ServerOptions, type SessionInfo } from './server.js';
 
 export * from './server.js';
 
@@ -39,6 +39,7 @@ function respond(c: Context, res: CollectingResponse): Response {
  *     app.use('/api/auth/*', auth.routes);                 // session refresh, sign-out
  *     app.post('/api/account/:event', auth.hooks({ secret, onDeleteUser, onExportUser }));
  *     app.use('/api/*', auth.requireTerms);                // before the app's routes
+ *     app.post('/api/lobby', auth.requireEmail, ...);       // a route that mails the user
  *     // in a route: const s = await auth.session(c); if (s instanceof Response) return s;
  *
  * In dev mode (no SuperTokens core) `routes` passes through and users come from the dev cookie (`devLogin`).
@@ -51,9 +52,13 @@ export interface HonoAuth {
   handleOf(userId: string): Promise<string | null>;
   /** Whether `userId` is an admin, for anyone but the signed-in user (use `session().admin` for them). */
   adminOf(userId: string): Promise<boolean>;
+  /** The user's confirmed email, null if none yet (`emailOf`); in dev mode `devEmailOf`. */
+  emailOf(userId: string): Promise<string | null>;
   devLogin: ((c: Context, userId: string) => void) | undefined;
   routes: MiddlewareHandler;
   requireTerms: MiddlewareHandler;
+  /** For routes that need the user's email: 401 signed out, 403 `{ error: 'email' }` without a confirmed one. */
+  requireEmail: MiddlewareHandler;
   hooks(h: AccountHooks): Handler;
 }
 
@@ -98,6 +103,15 @@ export function honoAuth(env: NodeJS.ProcessEnv, opts: ServerOptions): HonoAuth 
     await next();
   };
 
+  const email = (userId: string) => (setup.dev ? Promise.resolve(devEmailOf(userId)) : emailOf(userId));
+  const requireEmail: MiddlewareHandler = async (c, next) => {
+    const s = await session(c);
+    if (s instanceof Response) return s;
+    if (!s) return c.json({ error: 'no-session' }, 401);
+    if (!(await email(s.userId))) return c.json(EMAIL_REQUIRED, 403);
+    await next();
+  };
+
   /** `POST <path>/:event` for the account app's hooks; mount it outside session and CSRF checks. */
   const hooks = (h: AccountHooks): Handler => async c => {
     const body = await c.req.json().catch(() => null);
@@ -124,12 +138,14 @@ export function honoAuth(env: NodeJS.ProcessEnv, opts: ServerOptions): HonoAuth 
     },
     handleOf: (userId: string) => (setup.dev ? Promise.resolve(null) : handleOf(userId)),
     adminOf: (userId: string) => (setup.dev ? Promise.resolve(userId === DEV_ADMIN_ID) : adminOf(userId)),
+    emailOf: email,
     /** Dev mode only: signs `userId` in through the dev cookie. */
     devLogin: setup.dev
       ? (c: Context, userId: string) => setCookie(c, setup.devCookie, userId, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 365 * 86_400 })
       : undefined,
     routes,
     requireTerms,
+    requireEmail,
     hooks,
   };
 }

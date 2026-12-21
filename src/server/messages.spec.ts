@@ -9,7 +9,7 @@ import { messagesRouter } from './messages';
 vi.mock('supertokens-node', () => ({
   default: {
     getUser: async (id: string) => id === 'u1'
-      ? { emails: ['jane@gmail.com'], thirdParty: [{ id: 'discord', userId: '4242' }] }
+      ? { emails: ['jane@unverified.de'], thirdParty: [{ id: 'discord', userId: '4242' }] }
       : id === 'u2' ? { emails: [], thirdParty: [] } : undefined,
   },
 }));
@@ -29,7 +29,8 @@ beforeEach(() => {
     return Response.json({ id: 'dm1' });
   }) as typeof fetch;
   const app = express();
-  app.use(messagesRouter(env, apps, { transport, fetch: fakeFetch }));
+  const emailOf = async (id: string) => (id === 'u1' ? 'jane@gmail.com' : null);
+  app.use(messagesRouter(env, apps, { transport, fetch: fakeFetch, emailOf }));
   server = app.listen(0);
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -48,7 +49,7 @@ describe('POST /api/messages', () => {
     expect(mails[0].attachments[0].content.toString('base64')).toBe('iVBORw0KGgo=');
   });
 
-  it('resolves a user id to their email and their Discord login', async () => {
+  it('resolves a user id to their confirmed email (not the sign-in one) and their Discord login', async () => {
     await send({ via: 'email', to: { userId: 'u1' }, subject: 's', text: 't' });
     expect(mails[0].to).toBe('jane@gmail.com');
     await send({ via: 'discord', to: { userId: 'u1' }, subject: 'Hi', text: 'there' });
@@ -64,6 +65,7 @@ describe('POST /api/messages', () => {
   it('says no-address for a user without email / Discord, or unknown', async () => {
     await expect(send({ via: 'discord', to: { userId: 'u2' }, text: 'x' })).rejects.toMatchObject({ code: 'no-address' });
     await expect(send({ via: 'email', to: { userId: 'nobody' }, subject: 's', text: 'x' })).rejects.toMatchObject({ code: 'no-address' });
+    await expect(send({ via: 'email', to: { userId: 'u2' }, subject: 's', text: 'x' })).rejects.toMatchObject({ code: 'no-address' });
   });
 
   it('only logs reserved addresses', async () => {

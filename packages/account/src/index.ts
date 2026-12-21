@@ -62,6 +62,13 @@ export function termsState(current: Record<string, number>, product: string, acc
   };
 }
 
+/** Whether an app API answer is `requireEmail`'s 403: the user has no confirmed email yet (send them to `emailUrl()`). */
+export async function isEmailRequired(res: Response): Promise<boolean> {
+  if (res.status !== 403) return false;
+  const body = (await res.clone().json().catch(() => null)) as { error?: unknown } | null;
+  return body?.error === 'email';
+}
+
 /** What `signIn` did: left for the account app, or not, because the last redirect (under a minute ago) did not help. */
 export type SignIn = 'redirected' | 'failed';
 
@@ -98,6 +105,12 @@ export function account(opts: AccountOptions) {
   const loginUrl = (page: URL | string = here()) => withReturn('/login', page);
   /** The account app's page that asks for the terms still missing, then sends the user back to `page`. */
   const termsUrl = (page: URL | string = here()) => withReturn('/terms', page);
+  /**
+   * The account app's page where the user confirms an email (code or link by mail, or their Google account), then comes
+   * back to `page`. Send them there when the app's API answers 403 `{ error: 'email' }` (`isEmailRequired`), or before
+   * they start something that needs it.
+   */
+  const emailUrl = (page: URL | string = here()) => withReturn('/email', page);
   /** The account page (handle, data download, account deletion), with a way back to `page`. */
   const accountUrl = (page: URL | string = here()) => `${base}/?${new URLSearchParams({ return: cleanReturn(page) })}`;
 
@@ -194,7 +207,7 @@ export function account(opts: AccountOptions) {
   };
 
   return {
-    url: base, product, legal, links, terms, loginUrl, termsUrl, accountUrl,
+    url: base, product, legal, links, terms, loginUrl, termsUrl, emailUrl, accountUrl,
     ready, payload, admin, signIn, retrySignIn, signedIn, signOut, fetch: apiFetch, checkTermsOnStart,
   };
 }

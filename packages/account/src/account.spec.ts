@@ -27,6 +27,7 @@ describe('account', () => {
     const a = account({ url: 'https://account.x/', product: 'recipes', fetch: () => ok(LEGAL) });
     expect(a.loginUrl('https://recipes.x/a?b=1')).toBe('https://account.x/login?return=https%3A%2F%2Frecipes.x%2Fa%3Fb%3D1&product=recipes');
     expect(a.termsUrl('https://recipes.x/')).toBe('https://account.x/terms?return=https%3A%2F%2Frecipes.x%2F&product=recipes');
+    expect(a.emailUrl('https://recipes.x/new')).toBe('https://account.x/email?return=https%3A%2F%2Frecipes.x%2Fnew&product=recipes');
   });
 
   it('caches /api/legal, gives footer links, and fails open', async () => {
