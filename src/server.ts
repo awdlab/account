@@ -36,10 +36,12 @@ async function createApi(env: NodeJS.ProcessEnv): Promise<Router> {
   setInterval(prune, 86_400_000).unref();
   const apps = grantAppsFromEnv(env), legal = await loadLegal(env['LEGAL_DIR']);
   const router = Router();
-  router.use(authRouter(env, handles, apps, deletions));
+  const auth = authRouter(env, handles, apps, deletions); // initializes SuperTokens, which messages uses too
+  // Before auth: its 16kb JSON parser on all of /api would answer 413 to mails with images (messages allows 8mb).
+  router.use(messagesRouter(env, apps));
+  router.use(auth);
   router.use(connectRouter(env, { store: new GrantStore(), apps }));
   router.use(legalRouter(legal, env['APP_URL']!, handles));
-  router.use(messagesRouter(env, apps));
   syncAdmins(adminIds(env)).then(n => n && console.log(`synced the admin flag of ${n} user(s)`), e => console.error('syncing admins failed', e));
   adoptMetadataHandles(handles).then(n => n && console.log(`adopted ${n} handle(s) from user metadata`), e => console.error('adopting handles failed', e));
   return router;
