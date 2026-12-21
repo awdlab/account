@@ -8,6 +8,7 @@ import UserMetadata from 'supertokens-node/recipe/usermetadata';
 import type { Deletions } from './deletions';
 import { callApps, GrantApp } from './grants';
 import { ClaimResult, Handles } from './handles';
+import { notifyAdmin } from './messages';
 
 const PROVIDERS = ['google', 'discord', 'github'] as const;
 
@@ -266,21 +267,6 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
   });
   r.use(errorHandler());
   return r;
-}
-
-/** A Discord DM from the bot to DISCORD_NOTIFY_USER_ID (they must share a server). Unset: logged only. */
-async function notifyAdmin(env: NodeJS.ProcessEnv, content: string): Promise<void> {
-  const token = env['DISCORD_BOT_TOKEN'], recipient_id = env['DISCORD_NOTIFY_USER_ID'];
-  if (!token || !recipient_id || token === 'placeholder') return void console.log(`[admin notice] ${content}`);
-  const call = async (path: string, body: unknown) => {
-    const res = await fetch(`https://discord.com/api/v10${path}`, {
-      method: 'POST', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error(`discord ${path}: ${res.status} ${await res.text()}`);
-    return res.json() as Promise<{ id: string }>;
-  };
-  const dm = await call('/users/@me/channels', { recipient_id });
-  await call(`/channels/${dm.id}/messages`, { content: content.slice(0, 2000), allowed_mentions: { parse: [] } });
 }
 
 /** ADMIN_IDS: comma separated user ids. */

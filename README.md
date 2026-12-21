@@ -128,6 +128,19 @@ Same as playdesk: every push to `main` builds `ghcr.io/awdlab/account:test` and 
 prod (`:latest`) only by a manual workflow run with target `prod`. Stacks live in `awdware-secrets/{test,prod}/account`.
 The repo needs the `awdserver` environment secrets `ADDRESS`, `SSH_USER`, `SSH_KEY`, `UPDATE_PATH`, `UPDATE_PATH_TEST`.
 
+## Messages
+
+Delivery credentials for the awdlab apps live only here: apps send email and Discord DMs through `POST /api/messages`
+with their `GRANT_APPS` secret, via `sendMessage` in `@awdlab/account/server` (see the package README).
+
+- `via: 'email'`: SMTP from `MAIL_URL` (e.g. `smtps://name%40gmail.com:app-password@smtp.gmail.com`), sender `MAIL_FROM`
+  or the URL's user. To `{userId}` (their first email), or a raw `{email}`. HTML, text, attachments (base64, `cid` for
+  inline images). Reserved domains (`example.com`, `.test`, ...) are only logged.
+- `via: 'discord'`: a DM from the bot (`DISCORD_BOT_TOKEN`, see below) to `{userId}` (their Discord login; they must share
+  a server with the bot) or `{admin: true}` (`DISCORD_NOTIFY_USER_ID`).
+- The request waits for the delivery: 200 `{ok}` (`logged: true` when the channel is not configured), 400, 401,
+  422 `no-address`, 502 `failed`. Nothing is queued or stored; the calling app retries or drops. Bodies are not logged.
+
 ## 2026-12 incident: lost accounts
 
 Until 2026-12 the SuperTokens core ran on an in-memory db (wrong env names in awdware-secrets `*/auth`), so a restart

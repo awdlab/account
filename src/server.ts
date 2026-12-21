@@ -9,6 +9,7 @@ import { GrantStore, grantAppsFromEnv } from './server/grants';
 import { openDeletions } from './server/deletions';
 import { openHandles } from './server/handles';
 import { legalRouter, loadLegal } from './server/legal';
+import { messagesRouter } from './server/messages';
 
 // Local dev: config from a git-ignored `.env` (see `.env.example`); the container gets its env from compose.
 if (process.env['NODE_ENV'] !== 'production' && existsSync('.env')) process.loadEnvFile('.env');
@@ -38,6 +39,7 @@ async function createApi(env: NodeJS.ProcessEnv): Promise<Router> {
   router.use(authRouter(env, handles, apps, deletions));
   router.use(connectRouter(env, { store: new GrantStore(), apps }));
   router.use(legalRouter(legal, env['APP_URL']!, handles));
+  router.use(messagesRouter(env, apps));
   syncAdmins(adminIds(env)).then(n => n && console.log(`synced the admin flag of ${n} user(s)`), e => console.error('syncing admins failed', e));
   adoptMetadataHandles(handles).then(n => n && console.log(`adopted ${n} handle(s) from user metadata`), e => console.error('adopting handles failed', e));
   return router;

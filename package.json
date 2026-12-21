@@ -27,6 +27,7 @@
     "@iconify/icons-tabler": "^1.2.95",
     "@tursodatabase/database": "0.8.4",
     "express": "^5.1.0",
+    "nodemailer": "^6.10.1",
     "rxjs": "~7.8.0",
     "supertokens-node": "21.1.2",
     "supertokens-web-js": "0.14.0",
@@ -39,6 +40,7 @@
     "@awdlab/jig-custom-types": "0.0.3",
     "@types/express": "^5.0.1",
     "@types/node": "^22.12.0",
+    "@types/nodemailer": "^6.4.24",
     "hono": "^5.0.3",
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"

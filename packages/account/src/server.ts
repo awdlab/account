@@ -161,3 +161,41 @@ export async function handleAccountHook(req: HookRequest, hooks: AccountHooks): 
   }
   return { status: 404, body: { error: 'not-found' } };
 }
+
+/**
+ * A message through the account app (`POST /api/messages`), which holds the delivery credentials. `to.userId` is resolved
+ * there (the user's first email / linked Discord login); `to.email` is a raw address (email only); `to.admin` is the
+ * awdlab admin (discord only).
+ */
+export interface Message {
+  via: 'email' | 'discord';
+  to: { userId: string } | { email: string } | { admin: true };
+  /** Required for email; on Discord a bold first line. */
+  subject?: string;
+  text?: string;
+  /** Email only. */
+  html?: string;
+  /** Email only. `content` is base64 (or a `data:` URL); `cid` makes it inline (`<img src="cid:…">`). */
+  attachments?: { filename: string; content: string; contentType?: string; cid?: string }[];
+}
+
+/**
+ * Sends a message and waits for its delivery; nothing is queued, so a failure throws (`error` = `unauthorized`,
+ * `bad-request`, `no-address` (the user has no email / no Discord login), `failed`) and the caller decides to retry or
+ * drop it. Unconfigured channels in the account app (local dev) only log and resolve `{ logged: true }`.
+ *
+ *     await sendMessage({ url: setup.account.url, secret: env.GRANT_SECRET }, { via: 'email', to: { email }, subject, html });
+ */
+export async function sendMessage(opts: { url: string; secret: string; fetch?: typeof fetch }, message: Message): Promise<{ logged: boolean }> {
+  const attachments = message.attachments?.map(a => {
+    const data = /^data:([^;,]+)?(?:;[^,]*)?;base64,(.*)$/s.exec(a.content);
+    return data ? { ...a, content: data[2]!, contentType: a.contentType ?? data[1] } : a;
+  });
+  const res = await (opts.fetch ?? fetch)(`${opts.url.replace(/\/+$/, '')}/api/messages`, {
+    method: 'POST', headers: { authorization: `Bearer ${opts.secret}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ ...message, attachments }), signal: AbortSignal.timeout(30_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: string; logged?: boolean };
+  if (!res.ok) throw Object.assign(new Error(`sendMessage: ${body.error ?? res.status}`), { code: body.error ?? 'failed' });
+  return { logged: body.logged === true };
+}

@@ -119,6 +119,24 @@ The account app calls `<hooks>/user-deleted` and `<hooks>/user-export` (`POST`, 
 `"hooks": "https://planner.awdlab.dev/api/account"`. A user is only deleted from the account app once every app
 confirmed. Both handlers must be safe to repeat.
 
+## Messages
+
+Email and Discord go through the account app, which holds the credentials (see its README, "Messages"). The app's
+`GRANT_APPS` secret (its `GRANT_SECRET`) authenticates it:
+
+```ts
+import { sendMessage } from '@awdlab/account/server';
+
+const msg = { url: setup.account.url, secret: env.GRANT_SECRET };
+await sendMessage(msg, { via: 'email', to: { email }, subject, html, attachments: [{ filename: 'img.png', content: pngDataUrl, cid: '1' }] });
+await sendMessage(msg, { via: 'discord', to: { userId }, subject: 'Your turn', text: url });
+await sendMessage(msg, { via: 'discord', to: { admin: true }, text: 'ops: the backup failed' });
+```
+
+`to.userId` is resolved by the account app (first email / Discord login); `to.email` (email only) and `to.admin` (discord
+only). It waits for delivery and throws on failure (`err.code`: `unauthorized`, `bad-request`, `no-address`, `failed`);
+nothing is queued, so the caller retries or logs. Unconfigured channels (local dev) resolve `{ logged: true }`.
+
 ## Publishing
 
 Every push to the account repo's `main` that changes `packages/account` publishes it (`.github/workflows/publish-lib.yml`):
