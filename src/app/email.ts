@@ -1,8 +1,9 @@
-import { Component, DestroyRef, afterNextRender, inject, signal } from '@angular/core';
+import { Component, DestroyRef, afterNextRender, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { JigButton } from '@awdlab/jig/button';
 import { JigInput } from '@awdlab/jig/input';
 import { JigInputField } from '@awdlab/jig/input-field';
+import { JigOtp } from '@awdlab/jig/otp';
 import { getJson, rememberReturn, returnHost, returnTo, sendJson, startGoogleEmail } from './auth';
 import { continueSignedIn } from './next';
 import { Notice } from './notice';
@@ -24,7 +25,7 @@ const MESSAGES: Record<string, string> = {
  */
 @Component({
   selector: 'app-email',
-  imports: [JigButton, JigInput, JigInputField],
+  imports: [JigButton, JigInput, JigInputField, JigOtp],
   styles: `
     form { display: grid; gap: .75rem; margin: 1.25rem 0; }
     form button { justify-self: end; min-width: 7rem; }
@@ -43,14 +44,12 @@ const MESSAGES: Record<string, string> = {
           We only use it for that, and you can change it here any time.</p>
       }
       @if (s.pending) {
-        <form (submit)="verify($event)" novalidate>
+        <form (submit)="$event.preventDefault(); verify()" novalidate>
           <p>We sent a code to <strong>{{ s.pending }}</strong>. Type it here, or open the link in the mail.</p>
-          <jig-input-field label="Code" labelKind="on">
-            <input jigInput id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" [value]="code()" (valueChange)="code.set($event ?? '')" />
-          </jig-input-field>
+          <jig-otp id="code" label="Code" integerOnly [value]="code()" (valueChange)="code.set($event)" (completed)="verify()" />
           <div class="row">
             <button jigButton kind="link" type="button" [disabled]="busy()" (click)="state.set({ ...s, pending: null })">Use another address</button>
-            <button jigButton kind="primary" type="submit" [disabled]="busy() || code().trim().length !== 6">Confirm</button>
+            <button jigButton kind="primary" type="submit" [disabled]="busy() || code()?.length !== 6">Confirm</button>
           </div>
         </form>
       } @else {
@@ -77,7 +76,8 @@ export class Email {
   private readonly notice = inject(Notice);
   protected readonly state = signal<EmailState | null>(null);
   protected readonly address = signal('');
-  protected readonly code = signal('');
+  protected readonly code = signal<string | null>(null);
+  private readonly otp = viewChild(JigOtp);
   protected readonly busy = signal(false);
   protected readonly host = signal<string | null>(null);
   protected readonly back = signal('');
@@ -125,10 +125,15 @@ export class Email {
     await this.run(() => sendJson('POST', '/api/email', { email: this.address().trim() }), () => this.load());
   }
 
-  protected async verify(e: Event) {
-    e.preventDefault();
-    await this.run(() => sendJson('POST', '/api/email/verify', { code: this.code().trim() }), async () => {
-      this.code.set('');
+  /** Runs by itself once the last digit is in. A refused code is cleared: correcting it digit by digit would use up the tries. */
+  protected async verify() {
+    const code = this.code();
+    if (this.busy() || code?.length !== 6) return;
+    await this.run(() => sendJson('POST', '/api/email/verify', { code }).then(error => {
+      if (error === 'wrong' || error === 'expired') this.otp()?.clearValue(); // and back to the first box
+      return error;
+    }), async () => {
+      this.code.set(null);
       if (returnTo.get()) return continueSignedIn(this.router);
       await this.load();
     });

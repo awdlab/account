@@ -6,6 +6,7 @@ import { globalStyles } from '@awdlab/jig-themes/nova/global';
 import { iconStyles } from '@awdlab/jig-themes/nova/icon';
 import { inputStyles } from '@awdlab/jig-themes/nova/input';
 import { inputFieldStyles } from '@awdlab/jig-themes/nova/input-field';
+import { otpStyles } from '@awdlab/jig-themes/nova/otp';
 
 export const KINDS = {
   button: ['primary', 'secondary', 'link', 'text', 'icon'],
@@ -43,5 +44,5 @@ const awdlabColors = createThemePart({
 /** Stock nova, trimmed to the controls this app uses. Using another jig control? Add nova's part for it here. */
 export const theme = createTheme('awdlab account', [
   awdlabColors, sizes, shadow, backdrop, font, ring, animation, globalStyles,
-  buttonStyles, iconStyles, inputStyles, inputFieldStyles,
+  buttonStyles, iconStyles, inputStyles, inputFieldStyles, otpStyles,
 ], { kinds: KINDS, colors: COLORS });
