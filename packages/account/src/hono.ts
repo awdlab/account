@@ -66,7 +66,8 @@ export function honoAuth(env: NodeJS.ProcessEnv, opts: ServerOptions): HonoAuth 
   const errorResponse = async (c: Context, req: PreParsedRequest, err: unknown): Promise<Response> => {
     const res = new CollectingResponse();
     let unhandled: unknown;
-    await onError!(err, req, res, e => (unhandled = e ?? err));
+    // SuperTokens calls next() with no argument once it has written its answer, next(err) only for what it cannot handle.
+    await onError!(err, req, res, e => (unhandled = e));
     if (unhandled) throw unhandled;
     return respond(c, res);
   };
