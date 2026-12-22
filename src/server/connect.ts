@@ -10,7 +10,7 @@ const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 /**
  * Data grants (see grants.ts and the README). Under `/api/` because the server routes only that prefix to Express.
  * - `GET /api/grants/connect?grant=<kind>&return=<url>`: sign in first if needed, then Google's consent for the kind's
- *   scopes (PKCE; offline access only for `offline` kinds, which are off without `stored`).
+ *   scopes (PKCE; offline access only for `offline` kinds, which are off without `stored`: back with `grantError=failed`).
  * - `GET /api/grants/callback`: Google's redirect; back to `return?grant=<one-time code>` or `return?grantError=denied|scopes|failed`.
  * - `POST /api/grants/redeem` `{code, userId, kind?}`, `Authorization: Bearer <app secret>`: `{accessToken, expiresAt,
  *   email}` once; 404 for anything else. For an offline kind this also stores the refresh token, which no answer ever
@@ -43,10 +43,10 @@ export function connectRouter(
   r.get('/api/grants/connect', async (req, res) => {
     const kind = req.query['grant'], returnUrl = req.query['return'];
     const app = isGrantKind(kind) && typeof returnUrl === 'string' ? appForReturn(apps, kind, returnUrl) : null;
-    if (!app || !isGrantKind(kind) || typeof returnUrl !== 'string' || !clientId || !clientSecret
-      || (GRANT_KINDS[kind].offline && !stored)) {
+    if (!app || !isGrantKind(kind) || typeof returnUrl !== 'string' || !clientId || !clientSecret) {
       return void res.status(400).json({ error: 'bad-request' });
     }
+    if (GRANT_KINDS[kind].offline && !stored) return back(res, returnUrl, 'grantError', 'failed'); // no token key: the app can say so
     const userId = await userOf(req, res);
     if (!userId) return void res.redirect(302, `/login?return=${encodeURIComponent(appUrl + req.originalUrl)}`);
     const verifier = randomCode();

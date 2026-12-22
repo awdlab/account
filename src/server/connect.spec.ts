@@ -216,7 +216,13 @@ describe('offline grants (google-planner-birthdays)', () => {
 
   it('is off without a token key', async () => {
     boot(null);
-    expect((await get(birthdaysPath, 'u1')).status).toBe(400);
+    const r = await get(birthdaysPath, 'u1');
+    expect(r.status).toBe(302);
+    const back = new URL(r.headers.get('location')!);
+    expect(back.origin).toBe('https://planner.awdlab.dev');
+    expect([...back.searchParams]).toEqual([['grantError', 'failed']]);
+    const evil = await get(`/api/grants/connect?grant=${KIND}&return=${encodeURIComponent('https://evil.example/')}`, 'u1');
+    expect([evil.status, evil.headers.get('location')]).toEqual([400, null]);
     expect((await get(connectPath(), 'u1')).status).toBe(302);
     expect((await post('token')).status).toBe(404);
     expect((await post('revoke')).status).toBe(404);
