@@ -14,6 +14,11 @@ export type Access = { accessToken: string; expiresAt: number; email: string } |
 export interface StoredGrants {
   /** Stores a redeemed grant's refresh token over an earlier one, which is revoked only when it was another Google account's. */
   save(g: Grant): Promise<void>;
+  /**
+   * Revokes a redeemed grant that is not stored (best effort), unless the user has a stored one of the same Google
+   * account: revoking ends the user's whole grant to our client, so that one would stop working.
+   */
+  discard(g: Grant): Promise<void>;
   /** A fresh access token. `reconnect`: the stored token no longer works and is gone; `failed`: one is stored, try again later. */
   access(userId: string, kind: GrantKindId): Promise<Access>;
   /** Forgets the token and revokes it at Google (best effort). Fine when there is none. */
@@ -40,8 +45,7 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(body), signal: AbortSignal.timeout(timeout),
   });
-  const revokeAtGoogle = async (row: RowKey & { token: string }) => {
-    const token = open(row);
+  const revokeAtGoogle = async (token: string | null) => {
     if (!token) return;
     try {
       // Short: a caller waits for this, and Planner's gives up after 15 s.
@@ -56,8 +60,11 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
     const row = await handles.grantToken(userId, kind);
     if (!row) return;
     await handles.dropGrantToken(userId, kind);
-    await revokeAtGoogle(row);
+    await revokeAtGoogle(open(row));
   };
+
+  /** An empty address is unknown, not another account. */
+  const otherAccount = (a: string, b: string) => !!a && !!b && a !== b;
 
   return {
     async save({ userId, kind, appId, email, refreshToken }) {
@@ -65,8 +72,12 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
       const old = await handles.grantToken(userId, kind);
       await handles.putGrantToken({ userId, kind, appId, email, token: seal(refreshToken, { userId, kind }), connectedAt: Date.now() });
       // Not for the same account: revoking one token ends the user's whole grant to our client, the new one included.
-      // An empty address is unknown, not another account.
-      if (old?.email && email && old.email !== email) await revokeAtGoogle(old);
+      if (old && otherAccount(old.email, email)) await revokeAtGoogle(open(old));
+    },
+    async discard({ userId, kind, email, refreshToken }) {
+      if (!refreshToken) return;
+      const kept = await handles.grantToken(userId, kind);
+      if (!kept || otherAccount(kept.email, email)) await revokeAtGoogle(refreshToken);
     },
     async access(userId, kind) {
       const row = await handles.grantToken(userId, kind);

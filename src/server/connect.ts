@@ -12,8 +12,10 @@ const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
  * - `GET /api/grants/connect?grant=<kind>&return=<url>`: sign in first if needed, then Google's consent for the kind's
  *   scopes (PKCE; offline access only for `offline` kinds, which are off without `stored`).
  * - `GET /api/grants/callback`: Google's redirect; back to `return?grant=<one-time code>` or `return?grantError=denied|scopes|failed`.
- * - `POST /api/grants/redeem` `{code, userId}`, `Authorization: Bearer <app secret>`: `{accessToken, expiresAt, email}`
- *   once; 404 for anything else. For an offline kind this also stores the refresh token, which no answer ever contains.
+ * - `POST /api/grants/redeem` `{code, userId, kind?}`, `Authorization: Bearer <app secret>`: `{accessToken, expiresAt,
+ *   email}` once; 404 for anything else. For an offline kind this also stores the refresh token, which no answer ever
+ *   contains. `kind` is the one the app expects, required for offline kinds: a code of another kind (a hand-made connect
+ *   link) is used up with a 404, nothing is stored and its access is revoked.
  * - `POST /api/grants/token` `{kind, userId}`, same Authorization: `{accessToken, expiresAt, email}`, fresh from the
  *   stored grant; 404 not connected, 409 `reconnect` (the user has to consent again), 502 `failed` (try again later).
  * - `POST /api/grants/revoke` `{kind, userId}`, same Authorization: forgets and revokes the stored grant; 204, also when
@@ -109,9 +111,13 @@ export function connectRouter(
   const json = express.json({ limit: '2kb' });
   r.post('/api/grants/redeem', json, async (req, res) => {
     const app = appOf(req);
-    const { code, userId } = req.body ?? {};
+    const { code, userId, kind } = req.body ?? {};
     const grant = app && typeof code === 'string' && typeof userId === 'string' ? store.redeem(code, app.id, userId) : null;
     if (!grant) return void res.status(404).json({ error: 'not-found' });
+    if (kind === undefined ? GRANT_KINDS[grant.kind].offline : kind !== grant.kind) {
+      await stored?.discard(grant);
+      return void res.status(404).json({ error: 'not-found' });
+    }
     if (grant.refreshToken) await stored!.save(grant); // set for offline kinds only, which need `stored` to get here
     res.json({ accessToken: grant.accessToken, expiresAt: grant.expiresAt, email: grant.email });
   });

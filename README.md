@@ -27,9 +27,12 @@ The user signs in if needed, consents at the provider, and comes back to `return
 `return?grantError=denied|scopes|failed`). The app's **server** then redeems the code within 5 minutes:
 
 ```
-POST https://account.awdlab.dev/api/grants/redeem   Authorization: Bearer <app secret>   {"code": "...", "userId": "<supertokens user id>"}
+POST https://account.awdlab.dev/api/grants/redeem   Authorization: Bearer <app secret>   {"code": "...", "userId": "<supertokens user id>", "kind": "<kind>"}
 -> 200 {"accessToken", "expiresAt", "email"}   (once; 404 for anything else)
 ```
+
+Send the `kind` you expect: a code of another kind is used up with a 404 and its access is revoked, so a hand-made link
+can't give your app access it doesn't show. Offline kinds need it; for the others it is optional.
 
 - Kinds live in `src/server/grants.ts`, both for `planner`: `google-planner-import` (Calendar + Tasks read-only) has
   no refresh token and nothing is stored beyond the 5 minutes; `google-planner-birthdays` (contacts read-only) is an

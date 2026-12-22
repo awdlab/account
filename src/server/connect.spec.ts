@@ -86,8 +86,8 @@ const connectPath = (ret = RETURN) => `/api/grants/connect?grant=google-planner-
 /** Runs connect as `user`, returns the state Google would echo back. */
 const start = async (user = 'u1') => new URL((await get(connectPath(), user)).headers.get('location')!).searchParams.get('state')!;
 const callback = (state: string, user = 'u1', extra = 'code=c1') => get(`/api/grants/callback?state=${state}&${extra}`, user);
-const redeem = (code: string, userId = 'u1', secret = SECRET) => fetch(base + '/api/grants/redeem', {
-  method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` }, body: JSON.stringify({ code, userId }),
+const redeem = (code: string, userId = 'u1', secret = SECRET, kind?: unknown) => fetch(base + '/api/grants/redeem', {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` }, body: JSON.stringify({ code, userId, kind }),
 });
 const grantOf = (r: Response) => new URL(r.headers.get('location')!).searchParams;
 
@@ -175,6 +175,13 @@ describe('GET /api/grants/callback + POST /api/grants/redeem', () => {
     expect((await redeem('unknown')).status).toBe(404);
     expect((await redeem(code)).status).toBe(200);
   });
+
+  it.each([['google-planner-import', 200], ['google-planner-birthdays', 404], ['nope', 404], [null, 404]])('a code redeemed as kind %j: %i', async (kind, status) => {
+    const code = grantOf(await callback(await start())).get('grant')!;
+    expect((await redeem(code, 'u1', SECRET, kind)).status).toBe(status);
+    expect((await redeem(code)).status).toBe(404); // used up either way
+    expect(revoked).toEqual([]); // nothing to revoke: the access token ends by itself
+  });
 });
 
 describe('offline grants (google-planner-birthdays)', () => {
@@ -189,7 +196,7 @@ describe('offline grants (google-planner-birthdays)', () => {
   /** Consents and redeems as u1. */
   const connect = async (o: Parameters<typeof answer>[0] = {}) => {
     tokenAnswer = answer(o);
-    const r = await redeem(grantOf(await consent()).get('grant')!);
+    const r = await redeem(grantOf(await consent()).get('grant')!, 'u1', SECRET, KIND);
     expect(r.status).toBe(200);
     return r;
   };
@@ -224,7 +231,7 @@ describe('offline grants (google-planner-birthdays)', () => {
     tokenAnswer = answer();
     const code = grantOf(await consent()).get('grant')!;
     expect(await rows()).toEqual([]);
-    const body = await (await redeem(code)).json();
+    const body = await (await redeem(code, 'u1', SECRET, KIND)).json();
     expect(Object.keys(body).sort()).toEqual(['accessToken', 'email', 'expiresAt']);
     const [row, ...rest] = await rows();
     expect(rest).toEqual([]);
@@ -234,6 +241,36 @@ describe('offline grants (google-planner-birthdays)', () => {
     expect(Buffer.from(row!.token, 'base64url').toString('latin1')).not.toContain('REFRESH');
     expect(boxWith(7).open(row!.token, `u1|${KIND}`)).toBe('1//REFRESH');
   });
+
+  /** Consents to the birthdays kind and redeems the code as another kind or without one. */
+  const misredeem = async (kind: unknown, o: Parameters<typeof answer>[0] = {}) => {
+    tokenAnswer = answer(o);
+    const code = grantOf(await consent()).get('grant')!;
+    const r = await redeem(code, 'u1', SECRET, kind);
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({ error: 'not-found' });
+    expect((await redeem(code, 'u1', SECRET, KIND)).status).toBe(404); // used up
+  };
+
+  it.each([[undefined], ['google-planner-import'], ['nope']])('redeemed as kind %j: 404, nothing stored, the access revoked', async kind => {
+    await misredeem(kind);
+    expect(await rows()).toEqual([]);
+    expect(revoked).toEqual(['1//REFRESH']);
+  });
+
+  it('answers 404 also when that revoke fails', async () => {
+    revokeAnswer = () => { throw new Error('network'); };
+    await misredeem(undefined);
+    expect(logs).toHaveLength(1);
+  });
+
+  it.each([['jane@gmail.com', []], ['', []], ['joe@gmail.com', ['1//REFRESH-2']]])(
+    'a wrong kind leaves a working connection alone (now %j)', async (email, gone) => {
+      await connect();
+      await misredeem('google-planner-import', { refresh: '1//REFRESH-2', email });
+      expect(revoked).toEqual(gone); // for the same account a revoke would end the stored access too
+      expect(boxWith(7).open((await rows())[0]!.token, `u1|${KIND}`)).toBe('1//REFRESH');
+    });
 
   it('stores nothing for the import kind', async () => {
     expect((await redeem(grantOf(await callback(await start())).get('grant')!)).status).toBe(200);
