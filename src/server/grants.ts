@@ -3,15 +3,22 @@ import { randomBytes } from 'node:crypto';
 /**
  * Data grants: an app sends the user here to let it read data at a provider (e.g. Google Calendar). The account app
  * runs the provider's consent, keeps the access token for a few minutes under a one-time code and hands it to the app's
- * server on redeem. Nothing is written to disk; nothing here is ever logged.
+ * server on redeem. All of that is in memory only. An `offline` kind also gets a refresh token, which is stored (sealed)
+ * when the app redeems: see stored-grants.ts. Nothing here is ever logged.
  */
-export type GrantKindId = 'google-planner-import';
+export type GrantKindId = 'google-planner-import' | 'google-planner-birthdays';
 
-export const GRANT_KINDS: Record<GrantKindId, { provider: 'google'; scopes: string[]; apps: string[] }> = {
+export const GRANT_KINDS: Record<GrantKindId, { provider: 'google'; scopes: string[]; apps: string[]; offline?: true }> = {
   'google-planner-import': {
     provider: 'google',
     scopes: ['openid', 'email', 'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/tasks.readonly'],
     apps: ['planner'],
+  },
+  'google-planner-birthdays': {
+    provider: 'google',
+    scopes: ['openid', 'email', 'https://www.googleapis.com/auth/contacts.readonly'],
+    apps: ['planner'],
+    offline: true,
   },
 };
 
@@ -64,8 +71,10 @@ export function appForReturn(apps: GrantApp[], kind: GrantKindId, returnUrl: str
 
 /** A consent in progress, under its OAuth `state`. */
 export interface PendingState { userId: string; kind: GrantKindId; appId: string; returnUrl: string; verifier: string }
-/** A finished consent waiting for its app to redeem it. */
-export interface Grant { userId: string; appId: string; accessToken: string; expiresAt: number; email: string }
+/** A finished consent waiting for its app to redeem it. `refreshToken`: offline kinds only, never for the app. */
+export interface Grant {
+  userId: string; kind: GrantKindId; appId: string; accessToken: string; expiresAt: number; email: string; refreshToken?: string;
+}
 
 const STATE_TTL = 10 * 60_000, GRANT_TTL = 5 * 60_000;
 export const randomCode = () => randomBytes(32).toString('base64url');

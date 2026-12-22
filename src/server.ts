@@ -43,7 +43,7 @@ async function createApi(env: NodeJS.ProcessEnv): Promise<Router> {
   router.use(messagesRouter(env, apps, { emailOf }));
   router.use(auth);
   router.use(emailRouter(env, handles));
-  router.use(connectRouter(env, { store: new GrantStore(), apps }));
+  router.use(connectRouter(env, { store: new GrantStore(), apps, stored: null }));
   router.use(legalRouter(legal, env['APP_URL']!, handles));
   syncAdmins(adminIds(env)).then(n => n && console.log(`synced the admin flag of ${n} user(s)`), e => console.error('syncing admins failed', e));
   adoptMetadataHandles(handles).then(n => n && console.log(`adopted ${n} handle(s) from user metadata`), e => console.error('adopting handles failed', e));

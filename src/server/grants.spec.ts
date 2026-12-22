@@ -6,7 +6,7 @@ const clock = () => {
   return { now: () => t, advance: (ms: number) => void (t += ms) };
 };
 const grant = (o: Partial<Grant> = {}): Grant =>
-  ({ userId: 'u1', appId: 'planner', accessToken: 'tok', expiresAt: 9e15, email: 'a@b.c', ...o });
+  ({ userId: 'u1', kind: 'google-planner-import', appId: 'planner', accessToken: 'tok', expiresAt: 9e15, email: 'a@b.c', ...o });
 const state = (): PendingState =>
   ({ userId: 'u1', kind: 'google-planner-import', appId: 'planner', returnUrl: 'https://planner.awdlab.dev/x', verifier: 'v' });
 
