@@ -6,7 +6,10 @@ import { authRouter } from './auth';
 import { Handles, openHandles } from './handles';
 
 // Only what deleting needs from SuperTokens; the session is whoever the x-test-user header names.
-vi.mock('supertokens-node', () => ({ default: { init: () => {}, getUser: async () => undefined } }));
+const core = vi.hoisted(() => ({ deleteUser: async (_id: string): Promise<void> => {} }));
+vi.mock('supertokens-node', () => ({
+  default: { init: () => {}, getUser: async (id: string) => ({ id }), deleteUser: (id: string) => core.deleteUser(id) },
+}));
 vi.mock('supertokens-node/framework/express', () => ({
   middleware: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   errorHandler: () => (err: unknown, _req: unknown, _res: unknown, next: (e: unknown) => void) => next(err),
@@ -23,6 +26,7 @@ let revokeGrants: (userId: string) => Promise<void>;
 beforeEach(async () => {
   events = [];
   hookStatus = 200;
+  core.deleteUser = async id => void events.push(`delete ${id}`);
   revokeGrants = async userId => void events.push(`revoke ${userId}`);
   handles = await openHandles(':memory:');
   const forget = handles.forget.bind(handles);
@@ -49,7 +53,7 @@ const remove = () => fetch(`${base}/api/me`, { method: 'DELETE', headers: { 'x-t
 describe('DELETE /api/me', () => {
   it('deleting an account revokes its Google access', async () => {
     expect((await remove()).status).toBe(200);
-    expect(events).toEqual(['hook', 'revoke u1', 'forget u1']);
+    expect(events).toEqual(['hook', 'revoke u1', 'delete u1', 'forget u1']);
   });
 
   it('keeps the access when an app could not delete', async () => {
@@ -58,9 +62,15 @@ describe('DELETE /api/me', () => {
     expect(events).toEqual(['hook']);
   });
 
+  it('has revoked the access when the core then fails', async () => {
+    core.deleteUser = async () => { throw new Error('core'); };
+    expect((await remove()).status).toBe(500);
+    expect(events).toEqual(['hook', 'revoke u1']);
+  });
+
   it('completes the deletion when revoking fails', async () => {
     revokeGrants = async () => { throw new Error('db'); };
     expect((await remove()).status).toBe(200);
-    expect(events).toEqual(['hook', 'forget u1']);
+    expect(events).toEqual(['hook', 'delete u1', 'forget u1']);
   });
 });

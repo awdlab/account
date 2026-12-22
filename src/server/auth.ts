@@ -109,16 +109,16 @@ export function authRouter(
   /**
    * Deletes the user everywhere: every app with hooks deletes its data first; only when all of them did is the user
    * removed from the core (sign-in, sessions, metadata) and from here. Apps must treat a repeat as success, so a retry
-   * after a failure is safe. Stored grants are revoked at Google before their rows go; a failure there is only logged.
+   * after a failure is safe. Stored grants are revoked at Google as soon as the apps are done; a failure there is only logged.
    * ponytail: retried by hand (the user or the admin tries again), no queue.
    * Each deletion goes in the deletions log (only the id and the time), so it can be repeated after a backup restore.
    */
   const deleteAccount = async (id: string, log = true): Promise<string[]> => {
     const failed = (await callApps(apps, 'user-deleted', id)).filter(a => !a.ok).map(a => a.id);
     if (failed.length) return failed;
-    if (await supertokens.getUser(id)) await supertokens.deleteUser(id);
-    // before forget, which drops the stored tokens: afterwards there is nothing left to revoke
+    // first: the apps' data is gone, so the access must not stay when the core fails (and forget drops the stored tokens)
     await revokeGrants?.(id).catch(e => console.error('revoking the stored grants failed', (e as Error).message));
+    if (await supertokens.getUser(id)) await supertokens.deleteUser(id);
     await handles.forget(id);
     if (log) await deletions?.add(id).catch(e => console.error('logging the deletion failed', e));
     return [];
