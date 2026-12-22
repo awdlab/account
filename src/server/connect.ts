@@ -17,10 +17,11 @@ const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
  *   contains. `kind` is the one the app expects, required for offline kinds: a code of another kind (a hand-made connect
  *   link) is used up with a 404, nothing is stored and its access is revoked.
  * - `POST /api/grants/token` `{kind, userId}`, same Authorization: `{accessToken, expiresAt, email}`, fresh from the
- *   stored grant; 404 not connected, 409 `reconnect` (the user has to consent again), 502 `failed` (try again later).
+ *   stored grant; 409 `reconnect` (none stored, or Google refuses it: the user has to consent), 502 `failed` (try again later).
  * - `POST /api/grants/revoke` `{kind, userId}`, same Authorization: forgets and revokes the stored grant; 204, also when
  *   there was none.
- * The last two answer 404 to a wrong secret and to a kind that is unknown or not the app's. Tokens are never logged.
+ * The last two answer 404 to a wrong secret and to a kind that is unknown, not the app's or off: a mistake in the setup,
+ * never the user's to solve. Tokens are never logged.
  */
 export function connectRouter(
   env: Record<string, string | undefined>,
@@ -129,8 +130,9 @@ export function connectRouter(
       ? { stored, kind, userId } : null;
   };
   r.post('/api/grants/token', json, async (req, res) => {
-    const t = target(req), access = t ? await t.stored.access(t.userId, t.kind) : 'not-connected';
-    if (access === 'not-connected') return void res.status(404).json({ error: 'not-found' });
+    const t = target(req);
+    if (!t) return void res.status(404).json({ error: 'not-found' });
+    const access = await t.stored.access(t.userId, t.kind);
     if (access === 'reconnect') return void res.status(409).json({ error: 'reconnect' });
     if (access === 'failed') return void res.status(502).json({ error: 'failed' });
     res.json(access);

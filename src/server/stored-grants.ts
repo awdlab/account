@@ -5,7 +5,7 @@ import { TokenBox } from './token-box';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const GOOGLE_REVOKE = 'https://oauth2.googleapis.com/revoke';
 
-export type Access = { accessToken: string; expiresAt: number; email: string } | 'not-connected' | 'reconnect' | 'failed';
+export type Access = { accessToken: string; expiresAt: number; email: string } | 'reconnect' | 'failed';
 
 /**
  * Offline grants: the provider's refresh token, kept in the account database, sealed (token-box.ts), until the user
@@ -19,7 +19,7 @@ export interface StoredGrants {
    * account: revoking ends the user's whole grant to our client, so that one would stop working.
    */
   discard(g: Grant): Promise<void>;
-  /** A fresh access token. `reconnect`: the stored token no longer works and is gone; `failed`: one is stored, try again later. */
+  /** A fresh access token. `reconnect`: none is stored, or it no longer works and is gone; `failed`: one is stored, try again later. */
   access(userId: string, kind: GrantKindId): Promise<Access>;
   /** Forgets the token and revokes it at Google (best effort). Fine when there is none. */
   revoke(userId: string, kind: GrantKindId): Promise<void>;
@@ -81,7 +81,7 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
     },
     async access(userId, kind) {
       const row = await handles.grantToken(userId, kind);
-      if (!row) return 'not-connected';
+      if (!row) return 'reconnect';
       const reconnect = async () => {
         await handles.dropGrantToken(userId, kind, row.token);
         // Still a row: the user reconnected meanwhile, so the next call works.

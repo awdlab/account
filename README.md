@@ -50,13 +50,13 @@ AES-256-GCM. Reconnecting replaces it. The app's server then calls, with its sec
 ```
 POST /api/grants/token    {"kind": "google-planner-birthdays", "userId": "..."}
 -> 200 {"accessToken", "expiresAt", "email"}   fresh from the stored grant
--> 404  not connected (also: wrong secret, a kind that is unknown or not the app's)
--> 409 {"error": "reconnect"}   Google no longer accepts the token; it is deleted, the user has to consent again
+-> 404  wrong secret, or a kind that is unknown, not the app's or off (no GRANT_TOKEN_KEY): the setup, not the user
+-> 409 {"error": "reconnect"}   nothing stored, or Google no longer accepts the token and it is deleted: the user has to consent (again)
 -> 502 {"error": "failed"}      try again later; the token stays
 
 POST /api/grants/revoke   {"kind": "google-planner-birthdays", "userId": "..."}
 -> 204  forgotten and revoked at Google (best effort); also when there was nothing
--> 404  wrong secret, or a kind that is unknown or not the app's
+-> 404  as for token
 ```
 
 Deleting the account revokes and deletes the stored grants; the export lists kind, Google email and time, never the

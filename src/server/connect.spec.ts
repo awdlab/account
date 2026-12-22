@@ -295,7 +295,15 @@ describe('offline grants (google-planner-birthdays)', () => {
     expect(r.status).toBe(409);
     expect(await r.json()).toEqual({ error: 'reconnect' });
     expect(await rows()).toEqual([]);
-    expect((await post('token')).status).toBe(404);
+    expect((await post('token')).status).toBe(409);
+  });
+
+  it('says reconnect when nothing is stored for this user', async () => {
+    await connect();
+    const r = await post('token', { userId: 'u2' });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: 'reconnect' });
+    expect(refreshCalls).toEqual([]);
   });
 
   it('keeps a reconnect that happened while Google refused the old token', async () => {
@@ -345,7 +353,7 @@ describe('offline grants (google-planner-birthdays)', () => {
     await connect();
     expect((await post('revoke')).status).toBe(204);
     expect(revoked).toEqual(['1//REFRESH']);
-    expect((await post('token')).status).toBe(404);
+    expect((await post('token')).status).toBe(409);
     expect((await post('revoke')).status).toBe(204);
     expect(revoked).toHaveLength(1);
   });
