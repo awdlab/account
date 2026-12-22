@@ -9,6 +9,8 @@ export type ClaimResult = 'ok' | 'invalid' | 'blocked' | 'taken';
 /** `source`: the provider that vouched for it (`google`, `github`, `discord`), or `code` (confirmed by code or link). */
 export interface ContactEmail { email: string; source: string; at: number }
 export interface PendingEmail { userId: string; email: string; code: string; tokenHash: string; sentAt: number; tries: number }
+/** A long-lived grant (a provider refresh token) for one app. `token` is sealed (token-box.ts), never the plain one. */
+export interface GrantTokenRow { userId: string; kind: string; appId: string; email: string; token: string; connectedAt: number }
 
 /**
  * Handles are unique across every awdlab app, so they live here (one row per user). Apps read a user's handle from
@@ -32,6 +34,9 @@ export async function openHandles(path: string) {
   // An address waiting for its code or link (one per user). The link's token only as its hash.
   await db.exec(`CREATE TABLE IF NOT EXISTS email_pending (userId TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL,
     tokenHash TEXT NOT NULL UNIQUE, sentAt INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)`);
+  // Grants an app keeps using while the user is away (one per user and kind). The token only sealed.
+  await db.exec(`CREATE TABLE IF NOT EXISTS grant_tokens (userId TEXT NOT NULL, kind TEXT NOT NULL, appId TEXT NOT NULL,
+    email TEXT NOT NULL, token TEXT NOT NULL, connectedAt INTEGER NOT NULL, PRIMARY KEY (userId, kind))`);
   return {
     async get(userId: string): Promise<string | null> {
       return ((await db.get('SELECT handle FROM handles WHERE userId = ?', userId)) as { handle: string } | undefined)?.handle ?? null;
@@ -129,6 +134,22 @@ export async function openHandles(path: string) {
     async dropPending(userId: string): Promise<void> {
       await db.run('DELETE FROM email_pending WHERE userId = ?', userId);
     },
+    async putGrantToken(row: GrantTokenRow): Promise<void> {
+      await db.run(`INSERT INTO grant_tokens(userId, kind, appId, email, token, connectedAt) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(userId, kind) DO UPDATE SET appId = excluded.appId, email = excluded.email, token = excluded.token,
+        connectedAt = excluded.connectedAt`, row.userId, row.kind, row.appId, row.email, row.token, row.connectedAt);
+    },
+    async grantToken(userId: string, kind: string): Promise<GrantTokenRow | null> {
+      return ((await db.get('SELECT * FROM grant_tokens WHERE userId = ? AND kind = ?', userId, kind)) as GrantTokenRow | undefined) ?? null;
+    },
+    async grantTokensOf(userId: string): Promise<GrantTokenRow[]> {
+      return (await db.all('SELECT * FROM grant_tokens WHERE userId = ? ORDER BY kind', userId)) as GrantTokenRow[];
+    },
+    /** With `sealed`: only while that is still the stored token (a reconnect in between stays). */
+    async dropGrantToken(userId: string, kind: string, sealed?: string): Promise<void> {
+      if (sealed === undefined) await db.run('DELETE FROM grant_tokens WHERE userId = ? AND kind = ?', userId, kind);
+      else await db.run('DELETE FROM grant_tokens WHERE userId = ? AND kind = ? AND token = ?', userId, kind, sealed);
+    },
     /** Everything stored about the user here, for their data export. */
     async exportUser(userId: string) {
       return {
@@ -140,11 +161,12 @@ export async function openHandles(path: string) {
         emailWaitingForConfirmation: (await this.pendingEmail(userId))?.email ?? null,
         recoveryRequests: (await db.all('SELECT oldHandle, details, createdAt, status FROM requests WHERE userId = ? ORDER BY id', userId)) as
           Omit<RecoveryRequest, 'id' | 'userId'>[],
+        googleConnections: (await this.grantTokensOf(userId)).map(({ kind, email, connectedAt }) => ({ kind, email, connectedAt })),
       };
     },
-    /** Drops everything stored about the user here: handle (freed), last sign-in, recovery requests, accepted terms, emails. */
+    /** Drops everything stored about the user here: handle (freed), last sign-in, recovery requests, accepted terms, emails, grants. */
     async forget(userId: string): Promise<void> {
-      for (const t of ['handles', 'logins', 'requests', 'terms', 'emails', 'email_pending']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
+      for (const t of ['handles', 'logins', 'requests', 'terms', 'emails', 'email_pending', 'grant_tokens']) await db.run(`DELETE FROM ${t} WHERE userId = ?`, userId);
     },
     /** A consistent copy of the db at `dest` while it stays in use (the backup signal, see server.ts). */
     backup: async (dest: string) => {

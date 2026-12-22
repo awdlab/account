@@ -72,3 +72,33 @@ describe('handles backup', () => {
     await h.close();
   });
 });
+
+describe('grant tokens', () => {
+  const row = { userId: 'a', kind: 'google-planner-birthdays', appId: 'planner', email: 'a@x.test', token: 'sealed-1', connectedAt: 1 };
+  const newer = { ...row, email: 'b@x.test', token: 'sealed-2', connectedAt: 2 };
+
+  it('keeps one per user and kind, the newer; a stale drop keeps it', async () => {
+    const h = await openHandles(':memory:');
+    await h.putGrantToken(row);
+    await h.putGrantToken(newer);
+    expect(await h.grantTokensOf('a')).toEqual([newer]);
+    expect(await h.grantToken('a', row.kind)).toEqual(newer);
+    await h.dropGrantToken('a', row.kind, 'sealed-1');
+    expect(await h.grantToken('a', row.kind)).toEqual(newer);
+    await h.dropGrantToken('a', row.kind, 'sealed-2');
+    expect(await h.grantToken('a', row.kind)).toBeNull();
+    await h.putGrantToken(row);
+    await h.dropGrantToken('a', row.kind);
+    expect(await h.grantTokensOf('a')).toEqual([]);
+  });
+
+  it('exports the connection without the token and forgets it', async () => {
+    const h = await openHandles(':memory:');
+    await h.putGrantToken(row);
+    const out = await h.exportUser('a');
+    expect(out.googleConnections).toEqual([{ kind: row.kind, email: row.email, connectedAt: 1 }]);
+    expect(JSON.stringify(out)).not.toContain('sealed-1');
+    await h.forget('a');
+    expect(await h.grantTokensOf('a')).toEqual([]);
+  });
+});
