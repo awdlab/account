@@ -19,7 +19,7 @@ export interface StoredGrants {
    * account: revoking ends the user's whole grant to our client, so that one would stop working.
    */
   discard(g: Grant): Promise<void>;
-  /** A fresh access token. `reconnect`: none is stored, or it no longer works and is gone; `failed`: one is stored, try again later. */
+  /** A fresh access token. `reconnect`: none is stored, or Google refused it and it is gone; `failed`: one is stored, but there is none now (Google failed, or the key cannot open it). */
   access(userId: string, kind: GrantKindId): Promise<Access>;
   /** Forgets the token and revokes it at Google (best effort). Fine when there is none. */
   revoke(userId: string, kind: GrantKindId): Promise<void>;
@@ -32,7 +32,7 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
   type RowKey = { userId: string; kind: string };
   const aad = ({ userId, kind }: RowKey) => `${userId}|${kind}`;
   const seal = (token: string, key: RowKey) => box.seal(token, aad(key));
-  /** Null when it cannot be opened: the key changed. */
+  /** Null when it cannot be opened: the key changed. The row stays, a wrong key must not cost every user their connection. */
   const open = (row: RowKey & { token: string }) => {
     try {
       return box.open(row.token, aad(row));
@@ -88,7 +88,7 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
         return (await handles.grantToken(userId, kind)) ? 'failed' as const : 'reconnect' as const;
       };
       const refreshToken = open(row);
-      if (!refreshToken) return reconnect();
+      if (!refreshToken) return 'failed'; // kept: with the right key it works again
       try {
         const r = await post(GOOGLE_TOKEN, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId, client_secret: clientSecret });
         // No JSON is no answer; the parse error would quote it.

@@ -319,12 +319,27 @@ describe('offline grants (google-planner-birthdays)', () => {
     expect(boxWith(7).open((await rows())[0]!.token, `u1|${KIND}`)).toBe('1//REFRESH-2');
   });
 
-  it('says reconnect when the token key changed', async () => {
+  it('keeps a token it cannot open: with the right key again it works', async () => {
     await connect();
     boot(stored(8));
-    expect((await post('token')).status).toBe(409);
+    const r = await post('token');
+    expect(r.status).toBe(502);
+    expect(await r.json()).toEqual({ error: 'failed' });
     expect(refreshCalls).toEqual([]);
+    expect(await rows()).toHaveLength(1);
+    boot(stored());
+    expect((await post('token')).status).toBe(200);
+  });
+
+  it('with another key the user can disconnect, or connect again over the old token', async () => {
+    await connect();
+    boot(stored(8));
+    await connect({ refresh: '1//REFRESH-2' });
+    expect((await post('token')).status).toBe(200);
+    boot(stored(9));
+    expect((await post('revoke')).status).toBe(204);
     expect(await rows()).toEqual([]);
+    expect(revoked).toEqual([]); // unreadable: nothing to revoke with
   });
 
   it.each<[string, () => Response]>([

@@ -52,7 +52,7 @@ POST /api/grants/token    {"kind": "google-planner-birthdays", "userId": "..."}
 -> 200 {"accessToken", "expiresAt", "email"}   fresh from the stored grant
 -> 404  wrong secret, or a kind that is unknown, not the app's or off (no GRANT_TOKEN_KEY): the setup, not the user
 -> 409 {"error": "reconnect"}   nothing stored, or Google no longer accepts the token and it is deleted: the user has to consent (again)
--> 502 {"error": "failed"}      try again later; the token stays
+-> 502 {"error": "failed"}      Google failed, or GRANT_TOKEN_KEY can't open the token: try again later; the token stays
 
 POST /api/grants/revoke   {"kind": "google-planner-birthdays", "userId": "..."}
 -> 204  forgotten and revoked at Google (best effort); also when there was nothing
@@ -60,10 +60,11 @@ POST /api/grants/revoke   {"kind": "google-planner-birthdays", "userId": "..."}
 ```
 
 Deleting the account revokes and deletes the stored grants; the export lists kind, Google email and time, never the
-token. `GRANT_TOKEN_KEY` (32 random bytes, `openssl rand -base64 32`) turns this on: without it (or without the Google
-client) `connect` answers 400 for offline kinds, and a malformed key stops the start. Keep it stable. If it changes,
-stored access can't be read, so it can't be revoked at Google and users must reconnect (and remove the old access in
-their Google account). If it is removed, `token` and `revoke` answer 404, and deleting an account no longer revokes at
+token. `GRANT_TOKEN_KEY` (32 random bytes, `openssl rand -base64 32`) turns this on: without it `connect` sends
+offline kinds back with `grantError=failed`, and a malformed key stops the start. Keep it stable. With another key the
+stored access can't be read: it is kept, `token` answers 502, and it works again once the right key is back. If the key is
+lost for good, users disconnect and connect again (and remove the old access in their Google account, as it can't be
+revoked without the key). If it is removed, `token` and `revoke` answer 404, and deleting an account no longer revokes at
 Google: only the stored row goes, and the user has to remove the access in their Google account.
 
 ## Legal texts and terms
