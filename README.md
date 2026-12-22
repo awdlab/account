@@ -31,11 +31,36 @@ POST https://account.awdlab.dev/api/grants/redeem   Authorization: Bearer <app s
 -> 200 {"accessToken", "expiresAt", "email"}   (once; 404 for anything else)
 ```
 
-- Kinds live in `src/server/grants.ts` (`google-planner-import`: Calendar + Tasks read-only, for `planner`). No refresh
-  tokens; nothing is stored beyond the 5 minutes.
+- Kinds live in `src/server/grants.ts`, both for `planner`: `google-planner-import` (Calendar + Tasks read-only) has
+  no refresh token and nothing is stored beyond the 5 minutes; `google-planner-birthdays` (contacts read-only) is an
+  offline kind, see below. An app can only use the kinds that list it.
 - Apps come from `GRANT_APPS` (JSON `[{id, origins, secret}]`); `return` must be on one of the app's origins.
 - Register `https://account.<domain>/api/grants/callback` on the Google client too. Until Google verifies the consent
   screen for these scopes, only test users listed in the Google Cloud console can consent.
+
+### Offline grants
+
+For an app that keeps reading while the user is away. Redeeming stores Google's refresh token (never in an answer):
+one row per user and kind in `grant_tokens` with the app id, the Google email, the time, and the token sealed with
+AES-256-GCM. Reconnecting replaces it. The app's server then calls, with its secret as for redeem:
+
+```
+POST /api/grants/token    {"kind": "google-planner-birthdays", "userId": "..."}
+-> 200 {"accessToken", "expiresAt", "email"}   fresh from the stored grant
+-> 404  not connected (also: wrong secret, a kind that is unknown or not the app's)
+-> 409 {"error": "reconnect"}   Google no longer accepts the token; it is deleted, the user has to consent again
+-> 502 {"error": "failed"}      try again later; the token stays
+
+POST /api/grants/revoke   {"kind": "google-planner-birthdays", "userId": "..."}
+-> 204  forgotten and revoked at Google (best effort); also when there was nothing
+-> 404  wrong secret, or a kind that is unknown or not the app's
+```
+
+Deleting the account revokes and deletes the stored grants; the export lists kind, Google email and time, never the
+token. `GRANT_TOKEN_KEY` (32 random bytes, `openssl rand -base64 32`) turns this on: without it (or without the Google
+client) `connect` answers 400 for offline kinds, and a malformed key stops the start. Keep it stable. If it changes,
+stored access can't be read, so it can't be revoked at Google and users must reconnect (and remove the old access in
+their Google account). If it is removed, `token` and `revoke` answer 404.
 
 ## Legal texts and terms
 

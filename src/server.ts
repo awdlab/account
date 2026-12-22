@@ -11,6 +11,8 @@ import { emailRouter } from './server/email';
 import { openHandles } from './server/handles';
 import { legalRouter, loadLegal } from './server/legal';
 import { messagesRouter } from './server/messages';
+import { storedGrants } from './server/stored-grants';
+import { tokenBoxFromEnv } from './server/token-box';
 
 // Local dev: config from a git-ignored `.env` (see `.env.example`); the container gets its env from compose.
 if (process.env['NODE_ENV'] !== 'production' && existsSync('.env')) process.loadEnvFile('.env');
@@ -36,14 +38,17 @@ async function createApi(env: NodeJS.ProcessEnv): Promise<Router> {
   void prune();
   setInterval(prune, 86_400_000).unref();
   const apps = grantAppsFromEnv(env), legal = await loadLegal(env['LEGAL_DIR']);
+  // Offline grants need the key (a malformed one throws here) and the Google client.
+  const box = tokenBoxFromEnv(env), clientId = env['GOOGLE_CLIENT_ID'], clientSecret = env['GOOGLE_CLIENT_SECRET'];
+  const stored = box && clientId && clientSecret ? storedGrants({ handles, box, clientId, clientSecret }) : null;
   const router = Router();
-  const auth = authRouter(env, handles, apps, deletions); // initializes SuperTokens, which messages uses too
+  const auth = authRouter(env, handles, apps, deletions, stored?.revokeAll); // initializes SuperTokens, which messages uses too
   // Before auth: its 16kb JSON parser on all of /api would answer 413 to mails with images (messages allows 8mb).
   const emailOf = async (id: string) => (await handles.email(id))?.email ?? null;
   router.use(messagesRouter(env, apps, { emailOf }));
   router.use(auth);
   router.use(emailRouter(env, handles));
-  router.use(connectRouter(env, { store: new GrantStore(), apps, stored: null }));
+  router.use(connectRouter(env, { store: new GrantStore(), apps, stored }));
   router.use(legalRouter(legal, env['APP_URL']!, handles));
   syncAdmins(adminIds(env)).then(n => n && console.log(`synced the admin flag of ${n} user(s)`), e => console.error('syncing admins failed', e));
   adoptMetadataHandles(handles).then(n => n && console.log(`adopted ${n} handle(s) from user metadata`), e => console.error('adopting handles failed', e));

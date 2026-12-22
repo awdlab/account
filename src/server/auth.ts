@@ -17,7 +17,10 @@ const PROVIDERS = ['google', 'discord', 'github'] as const;
  * The one place users sign in: the OAuth providers' only redirect URI is `<APP_URL>/auth/callback`. The session cookie
  * goes on COOKIE_DOMAIN (e.g. `.awdlab.dev`), so every app there that shares the SuperTokens core sees it.
  */
-export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: GrantApp[] = [], deletions?: Deletions): Router {
+export function authRouter(
+  env: NodeJS.ProcessEnv, handles: Handles, apps: GrantApp[] = [], deletions?: Deletions,
+  revokeGrants?: (userId: string) => Promise<void>,
+): Router {
   const uri = env['SUPERTOKENS_CONNECTION_URI'], appUrl = env['APP_URL'];
   if (!uri || !appUrl) throw new Error('SUPERTOKENS_CONNECTION_URI and APP_URL are required');
   if (env['NODE_ENV'] === 'production' && !env['COOKIE_DOMAIN']) throw new Error('COOKIE_DOMAIN is required in production');
@@ -106,13 +109,16 @@ export function authRouter(env: NodeJS.ProcessEnv, handles: Handles, apps: Grant
   /**
    * Deletes the user everywhere: every app with hooks deletes its data first; only when all of them did is the user
    * removed from the core (sign-in, sessions, metadata) and from here. Apps must treat a repeat as success, so a retry
-   * after a failure is safe. ponytail: retried by hand (the user or the admin tries again), no queue.
+   * after a failure is safe. Stored grants are revoked at Google before their rows go; a failure there is only logged.
+   * ponytail: retried by hand (the user or the admin tries again), no queue.
    * Each deletion goes in the deletions log (only the id and the time), so it can be repeated after a backup restore.
    */
   const deleteAccount = async (id: string, log = true): Promise<string[]> => {
     const failed = (await callApps(apps, 'user-deleted', id)).filter(a => !a.ok).map(a => a.id);
     if (failed.length) return failed;
     if (await supertokens.getUser(id)) await supertokens.deleteUser(id);
+    // before forget, which drops the stored tokens: afterwards there is nothing left to revoke
+    await revokeGrants?.(id).catch(e => console.error('revoking the stored grants failed', (e as Error).message));
     await handles.forget(id);
     if (log) await deletions?.add(id).catch(e => console.error('logging the deletion failed', e));
     return [];
