@@ -22,7 +22,9 @@ describe('token box', () => {
       bad[i] ^= 1;
       expect(() => b.open(bad.toString('base64url'), 'u1|k')).toThrow();
     }
-    expect(() => b.open(raw.subarray(0, 16).toString('base64url'), 'u1|k')).toThrow(); // a 4-byte tag
+    // A 4-byte tag, of an empty text: with data missing too, the tag check would fail anyway and prove nothing.
+    const empty = Buffer.from(b.seal('', 'u1|k'), 'base64url');
+    expect(() => b.open(empty.subarray(0, 16).toString('base64url'), 'u1|k')).toThrow();
   });
 
   it('is off without a key and refuses a malformed one', () => {
