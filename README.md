@@ -63,7 +63,8 @@ Deleting the account revokes and deletes the stored grants; the export lists kin
 token. `GRANT_TOKEN_KEY` (32 random bytes, `openssl rand -base64 32`) turns this on: without it (or without the Google
 client) `connect` answers 400 for offline kinds, and a malformed key stops the start. Keep it stable. If it changes,
 stored access can't be read, so it can't be revoked at Google and users must reconnect (and remove the old access in
-their Google account). If it is removed, `token` and `revoke` answer 404.
+their Google account). If it is removed, `token` and `revoke` answer 404, and deleting an account no longer revokes at
+Google: only the stored row goes, and the user has to remove the access in their Google account.
 
 ## Legal texts and terms
 
