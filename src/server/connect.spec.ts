@@ -270,7 +270,7 @@ describe('offline grants (google-planner-birthdays)', () => {
     await vi.waitFor(() => expect(refuse).toBeTypeOf('function'));
     await connect({ refresh: '1//REFRESH-2' });
     refuse(Response.json({ error: 'invalid_grant' }, { status: 400 }));
-    expect(await old).toBe('reconnect');
+    expect(await old).toBe('failed'); // the newer connection works: nothing to ask the user for
     expect(boxWith(7).open((await rows())[0]!.token, `u1|${KIND}`)).toBe('1//REFRESH-2');
   });
 
@@ -342,6 +342,19 @@ describe('offline grants (google-planner-birthdays)', () => {
     expect(await rows()).toMatchObject([{ email: 'joe@gmail.com' }]);
     await post('token');
     expect(refreshCalls[0]!.get('refresh_token')).toBe('1//REFRESH-3');
+  });
+
+  it.each([['jane@gmail.com', ''], ['', 'joe@gmail.com']])('an unknown address is not another account (%j, then %j)', async (before, after) => {
+    await connect({ email: before });
+    await connect({ refresh: '1//REFRESH-2', email: after });
+    expect(revoked).toEqual([]);
+  });
+
+  it('revokeAll can be passed on unbound', async () => {
+    await connect();
+    const { revokeAll } = stored();
+    await revokeAll('u1');
+    expect(revoked).toEqual(['1//REFRESH']);
   });
 
   it('another app cannot use the kind', async () => {

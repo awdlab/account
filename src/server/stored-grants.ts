@@ -14,7 +14,7 @@ export type Access = { accessToken: string; expiresAt: number; email: string } |
 export interface StoredGrants {
   /** Stores a redeemed grant's refresh token over an earlier one, which is revoked only when it was another Google account's. */
   save(g: Grant): Promise<void>;
-  /** A fresh access token. `reconnect`: the stored token no longer works and is gone; `failed`: it stays, try again later. */
+  /** A fresh access token. `reconnect`: the stored token no longer works and is gone; `failed`: one is stored, try again later. */
   access(userId: string, kind: GrantKindId): Promise<Access>;
   /** Forgets the token and revokes it at Google (best effort). Fine when there is none. */
   revoke(userId: string, kind: GrantKindId): Promise<void>;
@@ -36,19 +36,27 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
       return null;
     }
   };
-  const post = (url: string, body: Record<string, string>) => fetchFn(url, {
+  const post = (url: string, body: Record<string, string>, timeout = 15_000) => fetchFn(url, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(body), signal: AbortSignal.timeout(15_000),
+    body: new URLSearchParams(body), signal: AbortSignal.timeout(timeout),
   });
   const revokeAtGoogle = async (row: RowKey & { token: string }) => {
     const token = open(row);
     if (!token) return;
     try {
-      const r = await post(GOOGLE_REVOKE, { token });
+      // Short: a caller waits for this, and Planner's gives up after 15 s.
+      const r = await post(GOOGLE_REVOKE, { token }, 5_000);
       if (!r.ok) throw new Error(`revoke endpoint ${r.status}`);
     } catch (e) {
       console.error('grants: revoking at Google failed', (e as Error).message);
     }
+  };
+
+  const revoke = async (userId: string, kind: GrantKindId) => {
+    const row = await handles.grantToken(userId, kind);
+    if (!row) return;
+    await handles.dropGrantToken(userId, kind);
+    await revokeAtGoogle(row);
   };
 
   return {
@@ -57,14 +65,16 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
       const old = await handles.grantToken(userId, kind);
       await handles.putGrantToken({ userId, kind, appId, email, token: seal(refreshToken, { userId, kind }), connectedAt: Date.now() });
       // Not for the same account: revoking one token ends the user's whole grant to our client, the new one included.
-      if (old && old.email !== email) await revokeAtGoogle(old);
+      // An empty address is unknown, not another account.
+      if (old?.email && email && old.email !== email) await revokeAtGoogle(old);
     },
     async access(userId, kind) {
       const row = await handles.grantToken(userId, kind);
       if (!row) return 'not-connected';
       const reconnect = async () => {
         await handles.dropGrantToken(userId, kind, row.token);
-        return 'reconnect' as const;
+        // Still a row: the user reconnected meanwhile, so the next call works.
+        return (await handles.grantToken(userId, kind)) ? 'failed' as const : 'reconnect' as const;
       };
       const refreshToken = open(row);
       if (!refreshToken) return reconnect();
@@ -80,14 +90,9 @@ export function storedGrants({ handles, box, clientId, clientSecret, fetch: fetc
         return 'failed';
       }
     },
-    async revoke(userId, kind) {
-      const row = await handles.grantToken(userId, kind);
-      if (!row) return;
-      await handles.dropGrantToken(userId, kind);
-      await revokeAtGoogle(row);
-    },
+    revoke,
     async revokeAll(userId) {
-      for (const { kind } of await handles.grantTokensOf(userId)) await this.revoke(userId, kind as GrantKindId);
+      for (const { kind } of await handles.grantTokensOf(userId)) await revoke(userId, kind as GrantKindId);
     },
   };
 }
