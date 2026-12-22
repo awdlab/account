@@ -67,6 +67,8 @@ lost for good, users disconnect and connect again (and remove the old access in 
 revoked without the key). If it is removed, `token` and `revoke` answer 404, and deleting an account no longer revokes at
 Google: only the stored row goes, and the user has to remove the access in their Google account.
 
+After restoring a backup, a stored access can be left without a calendar in Planner; connecting again replaces it.
+
 ## Legal texts and terms
 
 Optional, per instance: `LEGAL_DIR` points at a read-only folder with the operator's texts (layout and an example in
