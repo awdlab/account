@@ -2,6 +2,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { connect } from '@tursodatabase/database';
 import { BLOCKLIST } from './blocklist';
+import { statements } from './statements';
 
 export const HANDLE_RE = /^[a-z0-9_]{3,20}$/;
 export interface RecoveryRequest { id: number; userId: string; oldHandle: string; details: string; createdAt: number; status: string }
@@ -18,25 +19,26 @@ export interface GrantTokenRow { userId: string; kind: string; appId: string; em
  */
 export async function openHandles(path: string) {
   if (path !== ':memory:') await mkdir(dirname(path), { recursive: true });
-  const db = await connect(path);
-  await db.exec('CREATE TABLE IF NOT EXISTS handles (userId TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE)');
+  const conn = await connect(path);
+  await conn.exec('CREATE TABLE IF NOT EXISTS handles (userId TEXT PRIMARY KEY, handle TEXT NOT NULL UNIQUE)');
   // Requests to get an account lost in the 2026-12 incident back (see README).
-  await db.exec(`CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, userId TEXT NOT NULL, oldHandle TEXT NOT NULL,
+  await conn.exec(`CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, userId TEXT NOT NULL, oldHandle TEXT NOT NULL,
     details TEXT NOT NULL, createdAt INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open')`);
   // When each user last signed in (a new session here). Unknown for anyone who hasn't since this table came in.
-  await db.exec('CREATE TABLE IF NOT EXISTS logins (userId TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+  await conn.exec('CREATE TABLE IF NOT EXISTS logins (userId TEXT PRIMARY KEY, at INTEGER NOT NULL)');
   // Every acceptance of a terms version (legal.ts), never overwritten: proof of what someone agreed to, and when.
-  await db.exec(`CREATE TABLE IF NOT EXISTS terms (userId TEXT NOT NULL, doc TEXT NOT NULL, version INTEGER NOT NULL,
+  await conn.exec(`CREATE TABLE IF NOT EXISTS terms (userId TEXT NOT NULL, doc TEXT NOT NULL, version INTEGER NOT NULL,
     at INTEGER NOT NULL, PRIMARY KEY (userId, doc, version))`);
   // The user's confirmed email (email.ts): from a provider that said it is verified, or confirmed by code / link / Google.
   // Apps read it from the user metadata (`{ email }`), written next to this table.
-  await db.exec('CREATE TABLE IF NOT EXISTS emails (userId TEXT PRIMARY KEY, email TEXT NOT NULL, source TEXT NOT NULL, at INTEGER NOT NULL)');
+  await conn.exec('CREATE TABLE IF NOT EXISTS emails (userId TEXT PRIMARY KEY, email TEXT NOT NULL, source TEXT NOT NULL, at INTEGER NOT NULL)');
   // An address waiting for its code or link (one per user). The link's token only as its hash.
-  await db.exec(`CREATE TABLE IF NOT EXISTS email_pending (userId TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL,
+  await conn.exec(`CREATE TABLE IF NOT EXISTS email_pending (userId TEXT PRIMARY KEY, email TEXT NOT NULL, code TEXT NOT NULL,
     tokenHash TEXT NOT NULL UNIQUE, sentAt INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)`);
   // Grants an app keeps using while the user is away (one per user and kind). The token only sealed.
-  await db.exec(`CREATE TABLE IF NOT EXISTS grant_tokens (userId TEXT NOT NULL, kind TEXT NOT NULL, appId TEXT NOT NULL,
+  await conn.exec(`CREATE TABLE IF NOT EXISTS grant_tokens (userId TEXT NOT NULL, kind TEXT NOT NULL, appId TEXT NOT NULL,
     email TEXT NOT NULL, token TEXT NOT NULL, connectedAt INTEGER NOT NULL, PRIMARY KEY (userId, kind))`);
+  const db = statements(conn); // only now: the tables above exist
   return {
     async get(userId: string): Promise<string | null> {
       return ((await db.get('SELECT handle FROM handles WHERE userId = ?', userId)) as { handle: string } | undefined)?.handle ?? null;
@@ -172,7 +174,7 @@ export async function openHandles(path: string) {
     backup: async (dest: string) => {
       // VACUUM INTO refuses an existing file: a leftover from a killed run would block every later backup.
       await rm(dest, { force: true });
-      await db.exec(`VACUUM INTO '${dest.replaceAll("'", "''")}'`);
+      await db.run(`VACUUM INTO '${dest.replaceAll("'", "''")}'`);
     },
     close: () => db.close(),
   };
